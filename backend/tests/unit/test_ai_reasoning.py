@@ -82,3 +82,31 @@ def test_domain_c_reproducible_evaluation_suite():
     assert summary.evidence_validity_rate == 1.0
     assert summary.ddps_compatibility_rate == 1.0
     assert summary.unsupported_claim_rate == 0.0
+
+
+def test_parse_model_response_unwraps_single_element_json_array():
+    import json
+    from backend.app.ai_security.response_parser import parse_model_response
+
+    payload = [
+        {
+            "incident_id": "inc-arr",
+            "summary": "Wrapped in array",
+            "threat_assessment": {"severity": "HIGH", "confidence": 0.8, "reasoning": "Valid"},
+            "attack_analysis": {"techniques": ["T1190"], "attack_stage": "Exploit", "observed_behaviors": ["Probe"]},
+            "evidence": [],
+            "uncertainties": [],
+            "recommended_actions": [],
+            "additional_data_required": [],
+        }
+    ]
+    parsed = parse_model_response(
+        raw_text=json.dumps(payload),
+        incident_id="inc-arr",
+        provider="gemini",
+        model="gemma-4-26b-a4b-it",
+        latency_ms=120.0,
+        token_usage={},
+    )
+    assert parsed.incident_id == "inc-arr"
+    assert parsed.summary == "Wrapped in array"

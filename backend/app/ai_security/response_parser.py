@@ -16,7 +16,7 @@ from backend.app.ai_security.schemas import (
     ResponseOrigin,
 )
 
-_FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
+_FENCE_RE = re.compile(r"```(?:json)?\s*([\[{].*[\]}])\s*```", re.DOTALL | re.IGNORECASE)
 
 
 def parse_model_response(
@@ -39,6 +39,9 @@ def parse_model_response(
         data = json.loads(text)
     except json.JSONDecodeError as exc:
         raise MalformedModelOutputError(f"Model output is not valid JSON: {exc}") from exc
+
+    if isinstance(data, list) and len(data) == 1 and isinstance(data[0], dict):
+        data = data[0]
 
     if not isinstance(data, dict):
         raise MalformedModelOutputError("Model output JSON root must be an object")

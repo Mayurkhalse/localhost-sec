@@ -63,22 +63,20 @@ _FallbackSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=_fa
 
 def get_db():
     """FastAPI dependency yielding database session with resilient fallback."""
+    db = None
     try:
         db = SessionLocal()
-        # Test connection quickly
         db.connection()
-        try:
-            yield db
-        finally:
-            db.close()
     except (OperationalError, Exception):
-        # Fallback to local memory SQLite session
+        if db is not None:
+            db.close()
         Base.metadata.create_all(bind=_fallback_engine)
         db = _FallbackSessionLocal()
-        try:
-            yield db
-        finally:
-            db.close()
+
+    try:
+        yield db
+    finally:
+        db.close()
 
 
 def init_db(target_engine=None):

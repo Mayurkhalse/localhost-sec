@@ -158,7 +158,7 @@ class SimulationRun(Base):
 class TelemetryMetric(Base):
     __tablename__ = "telemetry_metrics"
 
-    metric_id = Column(BigInteger, primary_key=True, autoincrement=True)
+    metric_id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     run_id = Column(Uuid, ForeignKey("simulation_runs.run_id", ondelete="CASCADE"), nullable=False)
     environment_id = Column(String(32), ForeignKey("environments.environment_id"), nullable=False)
     node_id = Column(String(64), nullable=False)
@@ -328,10 +328,10 @@ class EvaluationResult(Base):
     ground_truth_matched = Column(Boolean, nullable=False)
     detection_time_ms = Column(Numeric(10, 2), nullable=True)
     mitigation_time_ms = Column(Numeric(10, 2), nullable=True)
-    legitimate_success_rate = Column(Numeric(5, 4), nullable=False)
-    false_positive_rate = Column(Numeric(5, 4), nullable=False)
-    latency_p50_ms = Column(Numeric(8, 2), nullable=False)
-    latency_p95_ms = Column(Numeric(8, 2), nullable=False)
+    legitimate_success_rate = Column(Numeric(5, 4), nullable=True)
+    false_positive_rate = Column(Numeric(5, 4), nullable=True)
+    latency_p50_ms = Column(Numeric(8, 2), nullable=True)
+    latency_p95_ms = Column(Numeric(8, 2), nullable=True)
     recovery_time_ms = Column(Numeric(10, 2), nullable=True)
     blast_radius_fraction = Column(Numeric(5, 4), nullable=True)
     resource_degradation_index = Column(Numeric(5, 4), nullable=True)

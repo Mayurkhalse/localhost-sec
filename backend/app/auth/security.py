@@ -74,9 +74,7 @@ def validate_auth_configuration() -> None:
     if is_production_mode():
         secret = os.getenv("BASTIONX_AUTH_SECRET", "")
         if len(secret) < 32:
-            raise RuntimeError(
-                "BASTIONX_AUTH_SECRET (>=32 chars) is mandatory in production mode"
-            )
+            raise RuntimeError("BASTIONX_AUTH_SECRET (>=32 chars) is mandatory in production mode")
 
 
 def _get_signing_key() -> bytes:

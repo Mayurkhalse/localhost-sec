@@ -5,7 +5,7 @@ Supports 8-dimensional MultiDiscrete action space and 14-dimensional observation
 """
 
 import os
-from typing import Dict, List, Tuple, Any, Optional
+from typing import Dict, List, Optional, Tuple
 import numpy as np
 import torch
 import torch.nn as nn
@@ -27,20 +27,13 @@ class ActorCriticNetwork(nn.Module):
         self.action_levels = action_levels
 
         # Shared feature extractor
-        self.shared_net = nn.Sequential(
-            nn.Linear(obs_dim, 64),
-            nn.Tanh(),
-            nn.Linear(64, 64),
-            nn.Tanh()
-        )
+        self.shared_net = nn.Sequential(nn.Linear(obs_dim, 64), nn.Tanh(), nn.Linear(64, 64), nn.Tanh())
 
         # Critic head: V(s) in R
         self.critic_head = nn.Linear(64, 1)
 
         # Actor heads: 8 discrete categorical heads
-        self.actor_heads = nn.ModuleList([
-            nn.Linear(64, action_levels) for _ in range(num_actions)
-        ])
+        self.actor_heads = nn.ModuleList([nn.Linear(64, action_levels) for _ in range(num_actions)])
 
     def forward(self, x: torch.Tensor) -> Tuple[List[torch.Tensor], torch.Tensor]:
         features = self.shared_net(x)
@@ -66,7 +59,7 @@ class PPOAgent:
         clip_epsilon: float = 0.2,
         value_coef: float = 0.5,
         entropy_coef: float = 0.01,
-        device: Optional[str] = "cpu"
+        device: Optional[str] = "cpu",
     ):
         self.device = device or "cpu"
         self.obs_dim = obs_dim
@@ -117,13 +110,7 @@ class PPOAgent:
     get_action = select_action
 
     def record_transition(
-        self,
-        state: np.ndarray,
-        action: List[int],
-        log_prob: float,
-        reward: float,
-        done: bool,
-        value: float
+        self, state: np.ndarray, action: List[int], log_prob: float, reward: float, done: bool, value: float
     ):
         self.states.append(torch.as_tensor(state, dtype=torch.float32))
         self.actions.append(torch.as_tensor(action, dtype=torch.int64))
@@ -134,28 +121,39 @@ class PPOAgent:
 
     def update(self, next_value: float = 0.0, ppo_epochs: int = 4, batch_size: int = 32) -> Dict[str, float]:
         """Performs PPO clipped policy and value function update."""
-        if len(self.states) == 0:
+        # Input validation
+        n = len(self.states)
+        if n == 0:
             return {}
+        if not (
+            len(self.actions) == len(self.log_probs) == len(self.rewards) == len(self.dones) == len(self.values) == n
+        ):
+            self.reset_rollout()
+            raise ValueError("Inconsistent rollout buffer lengths in PPOAgent.update()")
 
         states = torch.stack(self.states).to(self.device)
         actions = torch.stack(self.actions).to(self.device)
         old_log_probs = torch.stack(self.log_probs).to(self.device)
         values = torch.stack(self.values).to(self.device)
 
+        if torch.isnan(states).any() or torch.isinf(states).any():
+            self.reset_rollout()
+            raise ValueError("Invalid NaN/Inf values in rollout states")
+
         # Generalized Advantage Estimation (GAE)
         rewards = self.rewards
         dones = self.dones
-        advantages = []
+        adv_list: List[float] = []
         gae = 0.0
         val_next = next_value
         for t in reversed(range(len(rewards))):
             non_terminal = 1.0 - float(dones[t])
             delta = rewards[t] + self.gamma * val_next * non_terminal - values[t].item()
             gae = delta + self.gamma * self.gae_lambda * non_terminal * gae
-            advantages.insert(0, gae)
+            adv_list.insert(0, gae)
             val_next = values[t].item()
 
-        advantages = torch.tensor(advantages, dtype=torch.float32, device=self.device)
+        advantages = torch.tensor(adv_list, dtype=torch.float32, device=self.device)
         returns = advantages + values
         # Normalize advantages
         if len(advantages) > 1 and advantages.std() > 1e-8:
@@ -227,17 +225,20 @@ class PPOAgent:
     def save_checkpoint(self, filepath: str):
         """Saves policy checkpoint to disk."""
         os.makedirs(os.path.dirname(filepath), exist_ok=True)
-        torch.save({
-            "policy_state_dict": self.policy.state_dict(),
-            "optimizer_state_dict": self.optimizer.state_dict(),
-            "hyperparameters": {
-                "obs_dim": self.policy.obs_dim,
-                "num_actions": self.policy.num_actions,
-                "action_levels": self.policy.action_levels,
-                "gamma": self.gamma,
-                "clip_epsilon": self.clip_epsilon,
-            }
-        }, filepath)
+        torch.save(
+            {
+                "policy_state_dict": self.policy.state_dict(),
+                "optimizer_state_dict": self.optimizer.state_dict(),
+                "hyperparameters": {
+                    "obs_dim": self.policy.obs_dim,
+                    "num_actions": self.policy.num_actions,
+                    "action_levels": self.policy.action_levels,
+                    "gamma": self.gamma,
+                    "clip_epsilon": self.clip_epsilon,
+                },
+            },
+            filepath,
+        )
 
     def load_checkpoint(self, filepath: str):
         """Loads policy checkpoint from disk."""

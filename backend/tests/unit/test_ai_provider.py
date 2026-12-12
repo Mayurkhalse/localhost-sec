@@ -72,8 +72,12 @@ def test_live_gemma_provider_inference_when_configured():
         pytest.skip("BLOCKED: live provider credentials/server not configured in environment")
     prov = GemmaProvider(config=cfg)
     try:
-        res = prov.generate('Respond with JSON: {"status": "ok"}', "Say ok in JSON.", max_output_tokens=64)
+        res = prov.generate(
+            'Respond with valid JSON only: {"status": "ok"}', 'Return {"status": "ok"}.', max_output_tokens=512
+        )
         assert res.raw_text.strip() != ""
+        parsed = json.loads(res.raw_text) if res.raw_text.strip().startswith("{") else None
+        assert parsed is not None or "ok" in res.raw_text.lower()
     finally:
         prov.close()
 

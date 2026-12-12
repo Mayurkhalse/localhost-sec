@@ -64,8 +64,35 @@ def test_ppo_deterministic_eval_does_not_mutate_weights_and_checkpoint_roundtrip
 
     with tempfile.TemporaryDirectory() as tmpdir:
         ckpt = os.path.join(tmpdir, "ppo_test.pt")
-        agent.save_checkpoint(ckpt)
+        agent.save_checkpoint(ckpt, metadata={"seed": 7})
         loaded = PPOAgent(obs_dim=14, num_actions=8, action_levels=3)
         loaded.load_checkpoint(ckpt)
         a_loaded, _, _ = loaded.select_action(obs, deterministic=True)
         assert a_loaded == a1
+
+
+def test_ppo_training_reproducibility_with_seed():
+    from backend.app.environments.vector_manager import ParallelEnvironmentManager
+
+    def _run_seeded(seed: int):
+        agent = PPOAgent(obs_dim=14, num_actions=8, action_levels=3, seed=seed)
+        mgr = ParallelEnvironmentManager(scenario_name="black_sky", max_steps=20, base_seed=seed)
+        obs_dict, _ = mgr.reset(seed=seed)
+        for _ in range(20):
+            acts, trans = {}, {}
+            for eid, ob in obs_dict.items():
+                a, lp, v = agent.select_action(ob, deterministic=False)
+                acts[eid], trans[eid] = a, (ob, a, lp, v)
+            nobs, rews, dns, _ = mgr.step(acts)
+            for eid in ("env_b_adaptive", "env_d_experimental"):
+                o, a, lp, v = trans[eid]
+                agent.record_transition(o, a, lp, rews[eid], dns[eid], v)
+            obs_dict = nobs
+        stats = agent.update(ppo_epochs=2, batch_size=16)
+        params = [p.clone().detach() for p in agent.policy.parameters()]
+        return stats, params
+
+    s1, p1 = _run_seeded(123)
+    s2, p2 = _run_seeded(123)
+    assert s1 == s2
+    assert all(torch.equal(a, b) for a, b in zip(p1, p2))

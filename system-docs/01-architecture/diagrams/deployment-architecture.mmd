@@ -1,0 +1,13 @@
+flowchart LR
+    subgraph DEV ["Local Development"]
+        Venv["Python .venv (uvicorn backend.app.main:app :8000)"]
+        Vite["Vite Dev / Node server.js (:3000)"]
+        Compose["docker compose up -d (Postgres, Neo4j, Redis, Workers A..D)"]
+    end
+
+    subgraph CI ["GitHub Actions (.github/workflows/ci.yml)"]
+        B["backend job: Ruff + Mypy + Pytest (43 tests, coverage.xml)"]
+        F["frontend job: ESLint + tsc + Vitest (7 tests) + vite build"]
+        I["integration job: Postgres 16 + Redis 7 services"]
+        S["security job: Bandit + pip-audit + npm audit"]
+    end

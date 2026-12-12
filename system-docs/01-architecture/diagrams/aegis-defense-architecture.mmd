@@ -1,0 +1,14 @@
+flowchart TD
+    subgraph IMPLEMENTED ["IMPLEMENTED: MITRE Catalog & Mapping"]
+        STIX["enterprise-attack.json"] --> Imp["backend/mitre/importer.py"]
+        Map["aegis-mapping.json"] --> Imp
+        Imp --> PG[("Postgres: MitreTechnique & MitreMapping")]
+        PG --> API["GET /api/mitre/*"]
+    end
+
+    subgraph PLANNED ["PLANNED (NOT IMPLEMENTED): AEGIS Runtime Engine"]
+        Norm["Event Normalizer"] -.-> Det["Detection Engine"]
+        Det -.-> Corr["Correlation Engine"]
+        Corr -.-> SM["Defense State Machine (NORMAL..RECOVERY)"]
+        SM -.-> Plugins["DefenseModule Plugins (TrafficShield, IdentityGuard...)"]
+    end

@@ -1,0 +1,17 @@
+flowchart TD
+    Browser["User Browser"] -->|":8000"| MainPy["Host Python .venv: backend.app.main (FastAPI + frontend/dist)"]
+    Browser -->|":3000 (Optional)"| NodeProxy["Host Node.js: frontend/server.js (Static + Proxy)"]
+    NodeProxy -->|"/api, /ws"| MainPy
+
+    subgraph DOCKER_NET ["Docker Bridge Network: localhost-net"]
+        PG[("localhost-postgres (:5433->5432)")]
+        N4J[("localhost-neo4j (:7474/7687)")]
+        RED[("localhost-redis (:6380->6379)")]
+        WA["localhost-worker-a (:8001->8000) [Baseline]"]
+        WB["localhost-worker-b (:8002->8000) [Adaptive]"]
+        WC["localhost-worker-c (:8003->8000) [Hardened]"]
+        WD["localhost-worker-d (:8004->8000) [Experimental]"]
+    end
+
+    MainPy --> PG & N4J & RED
+    MainPy -->|"use_docker=true"| WA & WB & WC & WD

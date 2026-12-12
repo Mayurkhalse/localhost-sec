@@ -1,0 +1,12 @@
+flowchart TD
+    subgraph CURRENT ["CURRENT (PARTIALLY IMPLEMENTED): Synthetic HTTP Workers"]
+        Orch["CentralTrainingService"] -->|"RemoteWorkerEnv (HTTP)"| W1["worker-a..d (worker_server.py)"]
+        W1 --> Env["NetworkDefenseEnv (Python Math Loop)"]
+    end
+
+    subgraph PLANNED ["PLANNED (NOT IMPLEMENTED): Real Container Microservices"]
+        Nginx["Nginx / Envoy Gateway (Lua / iptables)"] -.-> Auth["FastAPI JWT Auth"]
+        Auth -.-> App["App Workload"]
+        App -.-> DB[("PostgreSQL")]
+        Locust["Locust / Attack Clients"] -.-> Nginx
+    end

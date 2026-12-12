@@ -1,0 +1,35 @@
+flowchart TD
+    Main["backend/app/main.py (FastAPI App & Lifespan)"]
+
+    subgraph API ["backend/app/api/"]
+        R_Train["routes_training.py"]
+        R_Met["routes_metrics.py"]
+        R_Sim["routes_simulations.py"]
+        R_Mitre["routes_mitre.py"]
+        R_Env["routes_environments.py (Partial Stubs)"]
+        R_Scen["routes_scenarios.py (POST Stub)"]
+        R_Pol["routes_policy.py"]
+        WS["websocket_handler.py"]
+    end
+
+    subgraph ORCH ["backend/app/orchestrator/"]
+        TrainSvc["CentralTrainingService (training_service.py)"]
+        MetSvc["MetricsAggregationService (metrics_service.py)"]
+        SimMgr["SimulationLifecycleManager (simulation_lifecycle.py)"]
+    end
+
+    subgraph CORE ["Simulation, RL, DDPS & Telemetry"]
+        Vec["ParallelEnvironmentManager"]
+        PPO["PPOAgent"]
+        DDPS["DynamicDefensivePolicyStack"]
+        Broker["RedisTelemetryBroker"]
+        Gemma["GemmaReasoningService (Rule Mock)"]
+    end
+
+    Main --> API
+    R_Train --> TrainSvc
+    R_Met --> MetSvc & Gemma & TrainSvc
+    R_Sim --> SimMgr & MetSvc
+    WS --> Broker
+    TrainSvc --> Vec & PPO & Broker
+    Vec --> DDPS

@@ -1,0 +1,23 @@
+flowchart TD
+    App["frontend/src/App.tsx"] --> API["src/services/api.ts (REST + WS Reconnect)"]
+    App --> Header["Header.tsx (Run/Stop, Scenario Select)"]
+    App --> Sidebar["Sidebar.tsx (7 Tabs)"]
+    App --> CLI["TerminalCLI.tsx (Hybrid Live + Static)"]
+
+    subgraph LIVE ["LIVE WS-DRIVEN COMPONENTS"]
+        MC["MetricsCards.tsx"]
+        IC["InstanceCards.tsx"]
+        AS["AvailabilitySection.tsx"]
+        BT["BenchmarkTable.tsx (Env C/D MTTC/RDI Static)"]
+        BV["BenchmarkVisualizations.tsx"]
+        PS["PolicyStackView.tsx"]
+        AI["AiReasoningView.tsx (Template Report)"]
+    end
+
+    subgraph MOCK ["STATIC / MOCK COMPONENTS"]
+        SV["SimulationsView.tsx (Hardcoded Nodes)"]
+        CR["CyberRangeView.tsx (Hardcoded Containers)"]
+        IDM["InstanceDetailModal.tsx (Hardcoded Text)"]
+    end
+
+    App --> LIVE & MOCK

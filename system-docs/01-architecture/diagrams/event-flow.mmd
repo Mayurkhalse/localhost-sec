@@ -1,0 +1,11 @@
+flowchart LR
+    Pub["CentralTrainingService / SimulationLifecycleManager"] -->|"publish_event(channel, data)"| Broker["RedisTelemetryBroker"]
+    Broker -->|"Redis Online"| Redis[("Redis 7 Pub/Sub")]
+    Redis -->|"psubscribe(*)"| SubTask["_redis_subscriber_loop() (Async Task)"]
+    Broker -->|"Redis Offline (Degraded Mode)"| Local["call_soon_threadsafe(_fanout_local)"]
+    SubTask --> Fanout["_fanout_local()"]
+    Local --> Fanout
+    Fanout --> Q1["Client 1 asyncio.Queue(maxsize=100) [drop_oldest]"]
+    Fanout --> Q2["Client 2 asyncio.Queue(maxsize=100) [drop_oldest]"]
+    Q1 --> WS1["WebSocket Client 1"]
+    Q2 --> WS2["WebSocket Client 2"]

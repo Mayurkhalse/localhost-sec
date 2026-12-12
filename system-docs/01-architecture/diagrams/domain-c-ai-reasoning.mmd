@@ -1,0 +1,6 @@
+flowchart LR
+    Metrics["routes_metrics.py / run_m1_demo.py"] --> Service["GemmaReasoningService (backend/app/gemma/service.py)"]
+    EnvKeys[".env: LOCALHOST_KEY1..4 (Loaded, Unused)"] -.->|"NOT WIRED"| Service
+    Service --> Synth["_synthesize_analysis() (Hardcoded if/elif Templates)"]
+    Synth --> Report["GemmaAnalysisReport (Pydantic JSON)"]
+    Service -.->|"PLANNED: Live Gemini/Gemma API Call"| GeminiAPI["External Gemini API (NOT IMPLEMENTED)"]

@@ -1,0 +1,12 @@
+flowchart TD
+    subgraph PG ["PostgreSQL 16 (backend/db/models.py)"]
+        Active["ACTIVE (7 Models): Environment, MitreCatalogVersion, MitreTechnique, MitreMapping, AttackScenario, SimulationRun, EvaluationResult"]
+        Seeded["SEEDED ONLY (3 Models): User, Role, UserRole (No Auth Endpoints)"]
+        Unused["UNUSED AT RUNTIME (10 Models): TelemetryMetric, SecurityObservation, TechniqueDetection, TrainingRun, RLAction, ActionApproval, SecurityViolation, DefenseAction, DefencePolicy, GemmaReport"]
+    end
+
+    subgraph N4J ["Neo4j 5 Ephemeral Graph (neo4j_ephemeral.py)"]
+        Nodes["(:ContainerNode {run_id, environment_id, node_id})"]
+        Edges["ALLOWS_TRAFFIC_TO / DENIES_TRAFFIC_TO / TARGETS_NODE"]
+        Teardown["DETACH DELETE on stop/cancel"]
+    end

@@ -1,0 +1,17 @@
+flowchart LR
+    Operator["Security Operator / Researcher"] -->|"HTTP / WebSocket (:8000 or :3000)"| BastionX["BastionX Platform (FastAPI + React SPA)"]
+
+    subgraph INFRA ["Local Infrastructure (Docker Compose)"]
+        Postgres[("PostgreSQL 16 (:5433)")]
+        Neo4j[("Neo4j 5 (:7687/7688)")]
+        Redis[("Redis 7 (:6380)")]
+        Workers["Docker Workers A..D (:8001..8004)"]
+    end
+
+    BastionX -->|"SQLAlchemy (SQLite fallback)"| Postgres
+    BastionX -->|"Bolt Cypher (In-mem fallback)"| Neo4j
+    BastionX -->|"Pub/Sub (Local queue fallback)"| Redis
+    BastionX -->|"HTTP /reset, /step (when use_docker=true)"| Workers
+
+    Gemini["PLANNED: Google Gemini / Gemma 4 API"]
+    BastionX -.->|"NOT IMPLEMENTED (Template mock today)"| Gemini

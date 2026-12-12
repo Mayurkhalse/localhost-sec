@@ -1,0 +1,11 @@
+flowchart TD
+    Sim["NetworkDefenseEnv / CentralTrainingService"] -->|"Episode Metrics (In-Memory)"| MetSvc["MetricsAggregationService"]
+    Sim -->|"Weights (.pt)"| Disk[("models/checkpoints/m1_ppo_policy.pt")]
+    Sim -->|"Telemetry JSON"| Broker["RedisTelemetryBroker"]
+
+    SimRoutes["routes_simulations.py"] -->|"SimulationRun & EvaluationResult"| PG[("PostgreSQL 16 (SQLite fallback)")]
+    SimRoutes -->|"Hydrate / Blast Radius / Teardown"| N4J[("Neo4j 5 (In-mem BFS fallback)")]
+    MITRE["mitre/importer.py"] -->|"Techniques & Mappings"| PG
+
+    MetSvc --> Report["GET /api/v1/experiments/{id}/report"]
+    Broker --> WS["WebSocket /ws/v1/experiments/{id}"]

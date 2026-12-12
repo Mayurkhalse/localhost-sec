@@ -1,0 +1,7 @@
+flowchart LR
+    Prop["DefensiveActionProposal (A_t in {0,1,2}^8)"] --> S1["Stage 1: Schema Type Check"]
+    S1 --> S2["Stage 2: Bounds Check ({0,1,2}^8)"]
+    S2 --> S3["Stage 3: Omega Check (PARTIAL: bypass flag not passed in step())"]
+    S3 --> S4["Stage 4: Hysteresis & Cooldown (5 steps, reject jump >= 2)"]
+    S4 -->|"Approved"| S5A["Stage 5: Update current_enforced_policy"]
+    S4 -->|"Rejected"| S5B["Stage 5: Keep current_enforced_policy + Log"]

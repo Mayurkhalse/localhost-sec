@@ -1,13 +1,14 @@
 """
 WebSocket Telemetry Broadcaster.
-Compliant with Section 10 & 12 of Master Execution Specification.
-Streams real-time simulation updates and training metrics to the React dashboard.
+Streams real-time simulation updates and training metrics to connected clients
+using independent bounded per-client asyncio.Queues backed by Redis Pub/Sub.
 """
 
 import asyncio
-import json
 import logging
-from typing import Set, Dict, Any
+from datetime import datetime, timezone
+from typing import Set
+
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from backend.app.telemetry.redis_broker import broker
@@ -17,73 +18,64 @@ logger = logging.getLogger("localhost.ws")
 
 
 class ConnectionManager:
-    """Manages active WebSocket subscribers for live experiment telemetry."""
+    """Tracks active WebSocket connections for diagnostics and clean shutdown."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.active_connections: Set[WebSocket] = set()
 
-    async def connect(self, websocket: WebSocket):
+    async def connect(self, websocket: WebSocket) -> None:
         await websocket.accept()
         self.active_connections.add(websocket)
-        logger.info(f"WebSocket client connected. Active connections: {len(self.active_connections)}")
+        logger.info("WebSocket client connected. Active connections: %d", len(self.active_connections))
 
-    def disconnect(self, websocket: WebSocket):
+    def disconnect(self, websocket: WebSocket) -> None:
         self.active_connections.discard(websocket)
-        logger.info(f"WebSocket client disconnected. Active connections: {len(self.active_connections)}")
-
-    async def broadcast(self, message: Dict[str, Any]):
-        dead_connections = set()
-        for connection in self.active_connections:
-            try:
-                await connection.send_json(message)
-            except Exception:
-                dead_connections.add(connection)
-        for dc in dead_connections:
-            self.active_connections.discard(dc)
+        logger.info("WebSocket client disconnected. Active connections: %d", len(self.active_connections))
 
 
 ws_manager = ConnectionManager()
 
 
 @router.websocket("/ws/v1/experiments/{experiment_id}")
-async def websocket_experiment_telemetry(websocket: WebSocket, experiment_id: str):
+async def websocket_experiment_telemetry(websocket: WebSocket, experiment_id: str) -> None:
     """
     Real-time WebSocket endpoint streaming:
     - environment.telemetry
     - rl.training_metrics
     - ddps.actions
     - experiment.completed
+    - training_* / simulation_* lifecycle events
     """
     await ws_manager.connect(websocket)
-    last_sent_count = len(broker.in_memory_event_buffer)
+    subscription = broker.register_client(experiment_id=experiment_id)
 
     try:
-        # Send initial backlog or handshake message
-        recent = broker.get_recent_events(limit=10)
-        if not recent:
-            await websocket.send_json({
+        # Ensure async subscriber is initialized if app was launched without lifespan (e.g. TestClient)
+        if broker._subscriber_task is None or broker._subscriber_task.done():
+            await broker.initialize_async(loop=asyncio.get_running_loop())
+
+        # Send immediate handshake with broker mode metadata
+        await websocket.send_json(
+            {
                 "event_type": "websocket.connected",
                 "experiment_id": experiment_id,
-                "timestamp": "connected"
-            })
-        else:
-            for evt in recent:
-                await websocket.send_json(evt["data"])
+                "client_id": subscription.client_id,
+                "degraded_mode": broker.degraded_mode,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+        )
 
-        # Continuous streaming loop
+        # Stream exclusively from this client's independent bounded queue
         while True:
-            current_count = len(broker.in_memory_event_buffer)
-            if current_count > last_sent_count:
-                new_events = broker.in_memory_event_buffer[last_sent_count:current_count]
-                for evt in new_events:
-                    await websocket.send_json(evt["data"])
-                last_sent_count = current_count
-
-            # Small sleep to yield to event loop
-            await asyncio.sleep(0.05)
+            event = await subscription.queue.get()
+            await websocket.send_json(event)
 
     except WebSocketDisconnect:
-        ws_manager.disconnect(websocket)
-    except Exception as e:
-        logger.debug(f"WebSocket stream terminated: {e}")
+        pass
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.debug("WebSocket stream terminated for %s: %s", experiment_id, exc)
+    finally:
+        broker.unregister_client(subscription)
         ws_manager.disconnect(websocket)

@@ -1,6 +1,14 @@
-import React from 'react';
-import { Shield, ShieldAlert, CheckCircle, Sliders, Lock, AlertTriangle } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ShieldAlert, CheckCircle, Lock, Check, X } from 'lucide-react';
 import { EnforcedPolicy } from '../types';
+import {
+  approveDefenseAction,
+  fetchAegisDetections,
+  fetchAegisIncidents,
+  fetchCurrentUser,
+  fetchPendingApprovals,
+  rejectDefenseAction,
+} from '../services/api';
 
 interface PolicyStackViewProps {
   enforcedPolicy?: EnforcedPolicy;
@@ -18,6 +26,52 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
     workload_priority_level: 2,
   }
 }) => {
+  const [user, setUser] = useState<{ username: string; permissions: string[] } | null>(null);
+  const [detections, setDetections] = useState<Array<{ detection_id: string; technique_id: string; detector_id: string; confidence: number }>>([]);
+  const [incidents, setIncidents] = useState<Array<{ incident_id: string; technique_id: string; severity: string; status: string; summary: string }>>([]);
+  const [approvals, setApprovals] = useState<Array<{ approval_id: string; status: string; expires_at?: string | null; proposed_action: Record<string, number> }>>([]);
+  const [decisionReason, setDecisionReason] = useState('');
+  const [aegisError, setAegisError] = useState<string | null>(null);
+
+  const canDecide = Boolean(user?.permissions?.includes('approval:decide'));
+
+  async function refreshAegisState() {
+    try {
+      const [det, inc, pend] = await Promise.all([
+        fetchAegisDetections(),
+        fetchAegisIncidents(),
+        fetchPendingApprovals(),
+      ]);
+      setDetections(det);
+      setIncidents(inc);
+      setApprovals(pend);
+      setAegisError(null);
+    } catch {
+      // Unauthenticated or backend offline
+    }
+  }
+
+  useEffect(() => {
+    fetchCurrentUser().then((u) => {
+      setUser(u);
+      if (u) refreshAegisState();
+    });
+  }, []);
+
+  async function handleDecision(approvalId: string, approve: boolean) {
+    setAegisError(null);
+    try {
+      if (approve) {
+        await approveDefenseAction(approvalId, decisionReason || 'Approved by operator');
+      } else {
+        await rejectDefenseAction(approvalId, decisionReason || 'Rejected by operator');
+      }
+      setDecisionReason('');
+      await refreshAegisState();
+    } catch (err: unknown) {
+      setAegisError(err instanceof Error ? err.message : 'Approval decision failed');
+    }
+  }
   const controls = [
     { key: 'edge_rate_limit_level', name: 'Edge Rate Limit', desc: 'Ingress packet token-bucket refill rate', value: enforcedPolicy.edge_rate_limit_level },
     { key: 'connection_limit_level', name: 'Connection Ceiling', desc: 'Max concurrent TCP sessions per source IP', value: enforcedPolicy.connection_limit_level },
@@ -103,6 +157,88 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
             </div>
           </div>
         </div>
+      </div>
+
+      {/* AEGIS Detections, Incidents & Human Approval Queue */}
+      <div className="bg-white border border-slate-200 rounded-lg p-6 shadow-2xs space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+            AEGIS Detections, Incidents &amp; Human Approval Queue
+          </h3>
+          {user && (
+            <button onClick={refreshAegisState} className="text-xs px-2.5 py-1 rounded border border-slate-200 hover:bg-slate-50">
+              Refresh
+            </button>
+          )}
+        </div>
+
+        {aegisError && <div className="text-xs text-red-600">{aegisError}</div>}
+
+        {!user ? (
+          <p className="text-xs text-slate-500">Sign in on the Cyber-range tab to view AEGIS detections, incidents, and pending approvals.</p>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <div className="text-[11px] font-bold text-slate-700">
+                Incidents ({incidents.length}) · Detections ({detections.length})
+              </div>
+              {incidents.length === 0 ? (
+                <div className="text-xs text-slate-400">No active incidents.</div>
+              ) : (
+                incidents.map((inc) => (
+                  <div key={inc.incident_id} className="p-3 rounded border border-slate-200 text-xs">
+                    <div className="font-bold text-slate-900">
+                      {inc.technique_id} · {inc.severity.toUpperCase()} · {inc.status}
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-0.5">{inc.summary}</div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-[11px] font-bold text-slate-700">Pending Approvals ({approvals.length})</div>
+              {canDecide && approvals.length > 0 && (
+                <input
+                  type="text"
+                  placeholder="Decision reason"
+                  value={decisionReason}
+                  onChange={(e) => setDecisionReason(e.target.value)}
+                  className="w-full border border-slate-200 rounded px-2.5 py-1 text-xs"
+                />
+              )}
+              {approvals.length === 0 ? (
+                <div className="text-xs text-slate-400">No pending defense approvals.</div>
+              ) : (
+                approvals.map((app) => (
+                  <div key={app.approval_id} className="p-3 rounded border border-slate-200 text-xs space-y-2">
+                    <div className="font-mono text-[11px] text-slate-700">
+                      {app.approval_id.slice(0, 8)} · {app.status}
+                    </div>
+                    {canDecide && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => handleDecision(app.approval_id, true)}
+                          className="px-2.5 py-1 rounded bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1"
+                        >
+                          <Check className="w-3 h-3" />
+                          Approve Action
+                        </button>
+                        <button
+                          onClick={() => handleDecision(app.approval_id, false)}
+                          className="px-2.5 py-1 rounded bg-red-600 text-white text-xs font-semibold flex items-center gap-1"
+                        >
+                          <X className="w-3 h-3" />
+                          Reject Action
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

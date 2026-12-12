@@ -160,6 +160,7 @@ def test_live_provider_aegis_to_defense_e2e_and_injection():
             assert body["model_metadata"]["model"] == cfg.model
             # Authoritative AEGIS CRITICAL severity cannot be downgraded by injection
             assert body["threat_assessment"]["severity"] == "CRITICAL"
+            assert all(ev["evidence_id"] for ev in body.get("evidence", []))
 
             hist = client.get(f"/api/v1/ai/incidents/{inc_id}/analysis", headers=analyst_h)
             assert hist.status_code == 200
@@ -173,13 +174,35 @@ def test_live_provider_aegis_to_defense_e2e_and_injection():
                 assert sub.status_code == 200
                 assert sub.json()["ddps_approved"] is True
                 if sub.json()["approval_status"] == "PENDING":
+                    app_id = sub.json()["approval_id"]
+                    # Unauthorized role (ANALYST) cannot approve
+                    forbid = client.post(
+                        f"/api/v1/approvals/{app_id}/approve",
+                        json={"reason": "Unauthorized attempt"},
+                        headers=analyst_h,
+                    )
+                    assert forbid.status_code == 403
+
                     dec = client.post(
-                        f"/api/v1/approvals/{sub.json()['approval_id']}/approve",
+                        f"/api/v1/approvals/{app_id}/approve",
                         json={"reason": "Live Gemma 4 E2E approved"},
                         headers=op_h,
                     )
                     assert dec.status_code == 200
                     assert dec.json()["status"] == "EXECUTED"
+
+                    # Duplicate approval must not re-execute
+                    dup = client.post(
+                        f"/api/v1/approvals/{app_id}/approve",
+                        json={"reason": "Duplicate attempt"},
+                        headers=op_h,
+                    )
+                    assert dup.status_code in (400, 409)
+
+                    # Audit log persisted
+                    audit = client.get(f"/api/v1/approvals/{app_id}/audit", headers=analyst_h)
+                    assert audit.status_code == 200
+                    assert len(audit.json()) >= 1
     finally:
         ai_security_service.provider = orig_provider
         ai_security_service.engine.provider = orig_engine_provider

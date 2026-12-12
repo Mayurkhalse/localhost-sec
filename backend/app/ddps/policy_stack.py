@@ -5,6 +5,7 @@ when error rate exceeds 80% (error_rate > 0.80).
 """
 
 import copy
+import math
 import threading
 from typing import Any, Dict, List, Optional
 
@@ -281,22 +282,50 @@ class DynamicDefensivePolicyStack:
 
     def evaluate_and_rollback(
         self,
-        error_rate: float,
+        error_rate: Any,
         step: int,
         reason_context: str = "Error rate exceeded 80% threshold",
         emit_event: bool = True,
     ) -> RollbackResult:
         """
         Evaluates whether `error_rate > 0.80` (strictly exceeding 80%).
-        If exceeded, restores `last_known_safe_policy` deterministically without mutating the snapshot.
+        Rejects invalid/non-finite/out-of-range error rates without mutating policy state
+        or snapshots, and restores `last_known_safe_policy` deterministically when exceeded.
         """
         with self._lock:
-            if error_rate <= self.ROLLBACK_ERROR_THRESHOLD:
+            if isinstance(error_rate, bool) or not isinstance(error_rate, (int, float)):
+                res = RollbackResult(
+                    triggered=False,
+                    success=False,
+                    step=step,
+                    error_rate=0.0,
+                    threshold=self.ROLLBACK_ERROR_THRESHOLD,
+                    reason="Invalid error_rate input",
+                    error=f"Invalid error_rate type: {type(error_rate).__name__}",
+                )
+                self.rollback_log.append(res)
+                return res
+
+            numeric_rate = float(error_rate)
+            if not math.isfinite(numeric_rate) or numeric_rate < 0.0 or numeric_rate > 1.0:
+                res = RollbackResult(
+                    triggered=False,
+                    success=False,
+                    step=step,
+                    error_rate=0.0,
+                    threshold=self.ROLLBACK_ERROR_THRESHOLD,
+                    reason="Invalid error_rate input",
+                    error=f"error_rate out of valid range [0.0, 1.0] or non-finite: {error_rate!r}",
+                )
+                self.rollback_log.append(res)
+                return res
+
+            if numeric_rate <= self.ROLLBACK_ERROR_THRESHOLD:
                 return RollbackResult(
                     triggered=False,
                     success=True,
                     step=step,
-                    error_rate=error_rate,
+                    error_rate=numeric_rate,
                     threshold=self.ROLLBACK_ERROR_THRESHOLD,
                     reason="Error rate within acceptable threshold",
                 )
@@ -306,7 +335,7 @@ class DynamicDefensivePolicyStack:
                     triggered=True,
                     success=False,
                     step=step,
-                    error_rate=error_rate,
+                    error_rate=numeric_rate,
                     threshold=self.ROLLBACK_ERROR_THRESHOLD,
                     reason=reason_context,
                     error="No last_known_safe_policy snapshot available for rollback",
@@ -326,7 +355,7 @@ class DynamicDefensivePolicyStack:
                 triggered=True,
                 success=True,
                 step=step,
-                error_rate=error_rate,
+                error_rate=numeric_rate,
                 threshold=self.ROLLBACK_ERROR_THRESHOLD,
                 reason=reason_context,
                 affected_actions=affected,

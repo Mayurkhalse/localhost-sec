@@ -4,7 +4,7 @@ Coordinates the 4 parallel isolated environments (Env-A, Env-B, Env-C, Env-D).
 Compliant with Section 4.1 & 6.1 of Formal Specification v1.0.
 """
 
-from typing import Dict, List, Tuple, Any, Optional
+from typing import Dict, Tuple, Any, Optional
 import numpy as np
 
 from backend.app.environments.network_defense_env import NetworkDefenseEnv
@@ -25,9 +25,13 @@ class ParallelEnvironmentManager:
         self,
         scenario_name: str = "black_sky",
         max_steps: int = 100,
-        base_seed: Optional[int] = 42
+        base_seed: Optional[int] = 42,
+        experimental_scenario: Optional[str] = None,
     ):
         self.scenario_name = scenario_name
+        self.experimental_scenario = experimental_scenario or (
+            "held_out_evaluation" if scenario_name == "black_sky" else "black_sky"
+        )
         self.max_steps = max_steps
         self.base_seed = base_seed
 
@@ -56,8 +60,8 @@ class ParallelEnvironmentManager:
             ),
             "env_d_experimental": NetworkDefenseEnv(
                 environment_id="env_d_experimental",
-                scenario_name=scenario_name,
-                fixed_policy_profile=None,  # RL Agent controlled
+                scenario_name=self.experimental_scenario,
+                fixed_policy_profile=None,  # RL Agent controlled on held-out / alternate scenario
                 max_steps=max_steps,
                 seed=(base_seed + 4) if base_seed is not None else None
             )

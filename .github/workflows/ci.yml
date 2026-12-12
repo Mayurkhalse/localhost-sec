@@ -398,7 +398,7 @@ jobs:
         env:
           BASTIONX_AI_ENABLED: "true"
           BASTIONX_AI_PROVIDER: "gemini"
-          BASTIONX_AI_MODEL: "gemma-3-27b-it"
+          BASTIONX_AI_MODEL: "gemma-4-26b-a4b-it"
           BASTIONX_AI_API_KEY: ${{ secrets.BASTIONX_AI_API_KEY }}
         run: |
           if [ -z "$BASTIONX_AI_API_KEY" ]; then

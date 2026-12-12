@@ -141,6 +141,23 @@ def run_domain_c_evaluation(provider: AIModelProvider, config: AISecurityConfig)
     )
 
 
+def run_live_provider_evaluation() -> EvaluationSuiteSummary:
+    """
+    Runs the 12-scenario evaluation suite against the configured real Gemma/Gemini provider.
+    Raises ProviderUnavailableError if credentials/server are not configured.
+    """
+    from backend.app.ai_security.exceptions import ProviderUnavailableError
+
+    cfg = AISecurityConfig.from_env()
+    if not cfg.enabled or not cfg.has_credentials():
+        raise ProviderUnavailableError("Live provider evaluation blocked: credentials or local server not configured")
+    provider = GemmaProvider(config=cfg)
+    try:
+        return run_domain_c_evaluation(provider, cfg)
+    finally:
+        provider.close()
+
+
 def build_contract_eval_provider() -> GemmaProvider:
     """In-process MockTransport provider used for deterministic offline evaluation benchmarks."""
 

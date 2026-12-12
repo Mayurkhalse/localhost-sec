@@ -66,7 +66,7 @@ class GemmaProvider(AIModelProvider):
             elif self.config.provider == "gemini":
                 resp = self._client.get(
                     f"{self.config.base_url}/v1beta/models/{self.config.model}",
-                    params={"key": self.config.api_key},
+                    headers={"x-goog-api-key": self.config.api_key},
                     timeout=min(5.0, self.config.timeout_s),
                 )
             else:
@@ -146,7 +146,11 @@ class GemmaProvider(AIModelProvider):
                     "responseMimeType": "application/json",
                 },
             }
-            resp = self._client.post(url, params={"key": self.config.api_key}, json=body)
+            resp = self._client.post(
+                url,
+                headers={"x-goog-api-key": self.config.api_key},
+                json=body,
+            )
             resp.raise_for_status()
             data = resp.json()
             candidates = data.get("candidates") or []

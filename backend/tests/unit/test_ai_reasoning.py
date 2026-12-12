@@ -11,11 +11,29 @@ from backend.app.ai_security.threat_assessment import apply_threat_assessment
 
 
 def test_parse_model_response_rejects_malformed_json():
-    with pytest.raises(MalformedModelOutputError):
-        parse_model_response("not json at all", "inc-1", "gemini", "gemma-3-27b-it", 10.0, {})
+    for bad in [
+        "",
+        "not json at all",
+        '{"summary": "truncated',
+        '["list", "root"]',
+        '{"summary": "missing required fields"}',
+        '{"summary": "bad sev", "threat_assessment": {"severity": "EXTREME", "confidence": 0.5, "reasoning": "x"}, "attack_analysis": {"techniques": [], "attack_stage": "x", "observed_behaviors": []}}',
+        '{"summary": "bad conf", "threat_assessment": {"severity": "HIGH", "confidence": 1.5, "reasoning": "x"}, "attack_analysis": {"techniques": [], "attack_stage": "x", "observed_behaviors": []}}',
+        '{"summary": "bad action", "threat_assessment": {"severity": "HIGH", "confidence": 0.8, "reasoning": "x"}, "attack_analysis": {"techniques": [], "attack_stage": "x", "observed_behaviors": []}, "recommended_actions": [{"action_type": "rm_rf_root", "target_level": 2, "rationale": "x", "expected_effect": "x", "risk": "HIGH"}]}',
+    ]:
+        with pytest.raises(MalformedModelOutputError):
+            parse_model_response(bad, "inc-1", "gemini", "gemma-3-27b-it", 10.0, {})
 
-    with pytest.raises(MalformedModelOutputError):
-        parse_model_response('{"summary": "missing required fields"}', "inc-1", "gemini", "gemma-3-27b-it", 10.0, {})
+    # Markdown-wrapped valid JSON succeeds
+    fenced = """```json
+    {
+      "summary": "Markdown wrapped",
+      "threat_assessment": {"severity": "HIGH", "confidence": 0.85, "reasoning": "ok"},
+      "attack_analysis": {"techniques": ["T1110"], "attack_stage": "Initial Access", "observed_behaviors": ["burst"]}
+    }
+    ```"""
+    parsed = parse_model_response(fenced, "inc-1", "gemini", "gemma-3-27b-it", 10.0, {})
+    assert parsed.summary == "Markdown wrapped"
 
 
 def test_threat_assessment_preserves_authoritative_aegis_severity():

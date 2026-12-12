@@ -15,7 +15,8 @@ def test_gemma_provider_gemini_and_local_contracts():
     secret = "SUPER_SECRET_KEY_12345"
 
     def gemini_handler(req: httpx.Request) -> httpx.Response:
-        assert secret in str(req.url)
+        assert secret not in str(req.url)
+        assert req.headers.get("x-goog-api-key") == secret
         return httpx.Response(
             200,
             json={
@@ -75,3 +76,92 @@ def test_live_gemma_provider_inference_when_configured():
         assert res.raw_text.strip() != ""
     finally:
         prov.close()
+
+
+def test_gemma_provider_http_429_500_and_recovery():
+    from backend.app.ai_security.context_builder import ContextEvidenceRef, ScopedSecurityContext
+    from backend.app.ai_security.reasoning_engine import AISecurityReasoningEngine
+    from backend.app.ai_security.schemas import ResponseOrigin
+
+    state = {"mode": "429"}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if state["mode"] == "429":
+            return httpx.Response(429, json={"error": "rate limited"})
+        if state["mode"] == "500":
+            return httpx.Response(500, json={"error": "internal server error"})
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": json.dumps(
+                                        {
+                                            "summary": "Recovered analysis",
+                                            "threat_assessment": {
+                                                "severity": "HIGH",
+                                                "confidence": 0.9,
+                                                "reasoning": "ok",
+                                            },
+                                            "attack_analysis": {
+                                                "techniques": ["T1110"],
+                                                "attack_stage": "Initial Access",
+                                                "observed_behaviors": ["burst"],
+                                            },
+                                            "evidence": [
+                                                {
+                                                    "evidence_id": "ev-rec-1",
+                                                    "source": "AEGIS",
+                                                    "observation": "burst",
+                                                    "supports": "T1110",
+                                                }
+                                            ],
+                                            "uncertainties": [],
+                                            "recommended_actions": [],
+                                            "additional_data_required": [],
+                                        }
+                                    )
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+        )
+
+    cfg = AISecurityConfig(enabled=True, provider="gemini", model="gemma-3-27b-it", api_key="k-test", max_retries=0)
+    prov = GemmaProvider(config=cfg, client=httpx.Client(transport=httpx.MockTransport(handler)))
+    eng = AISecurityReasoningEngine(provider=prov, config=cfg)
+    ctx = ScopedSecurityContext(
+        incident_id="inc-rec-1",
+        source_id="rng-1",
+        target_service="auth_service",
+        incident_status="OPEN",
+        deterministic_severity="HIGH",
+        observed_techniques=["T1110"],
+        evidence_items=[
+            ContextEvidenceRef(
+                evidence_id="ev-rec-1",
+                evidence_type="detection",
+                source="AEGIS",
+                timestamp="2026-12-12T00:00:00+00:00",
+                summary="burst",
+            )
+        ],
+        valid_evidence_ids={"ev-rec-1"},
+    )
+
+    for mode in ("429", "500"):
+        state["mode"] = mode
+        fb, err = eng.reason(ctx)
+        assert fb.model_metadata.origin == ResponseOrigin.DETERMINISTIC_FALLBACK
+        assert err is not None
+
+    state["mode"] = "ok"
+    recovered, err_ok = eng.reason(ctx)
+    assert err_ok is None
+    assert recovered.model_metadata.origin == ResponseOrigin.AI_INFERENCE
+    assert recovered.validation_status == "VERIFIED"

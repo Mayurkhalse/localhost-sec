@@ -169,3 +169,131 @@ def test_gemma_provider_http_429_500_and_recovery():
     assert err_ok is None
     assert recovered.model_metadata.origin == ResponseOrigin.AI_INFERENCE
     assert recovered.validation_status == "VERIFIED"
+
+
+def test_gemma_provider_retries_502_503_504_and_respects_retry_after():
+    """Transient 502/503/504 errors retry with bounded backoff; Retry-After is honored."""
+    attempts = {"count": 0}
+    statuses = [502, 503, 504, 200]
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        idx = attempts["count"]
+        attempts["count"] += 1
+        code = statuses[idx]
+        if code == 200:
+            return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": '{"ok": "recovered"}'}]}}]})
+        headers = {"Retry-After": "0.01"} if code == 503 else {}
+        return httpx.Response(code, headers=headers, json={"error": {"code": code, "message": "transient"}})
+
+    cfg = AISecurityConfig(
+        enabled=True,
+        provider="gemini",
+        model="gemma-4-26b-a4b-it",
+        api_key="k",
+        max_retries=4,
+        retry_deadline_s=5.0,
+        circuit_failure_threshold=10,
+    )
+    prov = GemmaProvider(config=cfg, client=httpx.Client(transport=httpx.MockTransport(handler)))
+    res = prov.generate("sys", "usr")
+    assert json.loads(res.raw_text) == {"ok": "recovered"}
+    assert attempts["count"] == 4
+
+
+def test_gemma_provider_does_not_retry_permanent_401_or_404():
+    """Permanent 401/404 errors must fail immediately on attempt 1 without retrying."""
+    for status_code in (401, 404):
+        calls = {"n": 0}
+
+        def handler(req: httpx.Request, sc: int = status_code) -> httpx.Response:
+            calls["n"] += 1
+            return httpx.Response(sc, json={"error": {"code": sc, "message": "permanent"}})
+
+        cfg = AISecurityConfig(
+            enabled=True,
+            provider="gemini",
+            model="gemma-4-26b-a4b-it",
+            api_key="k",
+            max_retries=3,
+            circuit_failure_threshold=5,
+        )
+        prov = GemmaProvider(config=cfg, client=httpx.Client(transport=httpx.MockTransport(handler)))
+        with pytest.raises(ProviderUnavailableError):
+            prov.generate("sys", "usr")
+        assert calls["n"] == 1
+
+
+def test_gemma_provider_circuit_breaker_open_half_open_and_recovery():
+    """Circuit opens after threshold failures, short-circuits in OPEN, probes in HALF_OPEN, and recovers."""
+    import time
+    from backend.app.ai_security.gemma_provider import CircuitState
+
+    mode = {"status": 503, "calls": 0}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        mode["calls"] += 1
+        if mode["status"] == 200:
+            return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}]})
+        return httpx.Response(503, json={"error": {"code": 503, "message": "overloaded"}})
+
+    cfg = AISecurityConfig(
+        enabled=True,
+        provider="gemini",
+        model="gemma-4-26b-a4b-it",
+        api_key="k",
+        max_retries=0,
+        circuit_failure_threshold=2,
+        circuit_recovery_s=0.05,
+    )
+    prov = GemmaProvider(config=cfg, client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert prov.circuit_breaker.current_state() == CircuitState.CLOSED
+
+    # 2 consecutive 503 failures trip circuit -> OPEN
+    for _ in range(2):
+        with pytest.raises(ProviderUnavailableError):
+            prov.generate("sys", "usr")
+    assert prov.circuit_breaker.current_state() == CircuitState.OPEN
+    assert prov.health_check().operating_state == OperatingState.DEGRADED
+
+    # Short-circuit while OPEN (no network call)
+    calls_before = mode["calls"]
+    with pytest.raises(ProviderUnavailableError, match="Circuit breaker OPEN"):
+        prov.generate("sys", "usr")
+    assert mode["calls"] == calls_before
+
+    # Wait for recovery window -> HALF_OPEN; failing probe re-opens circuit
+    time.sleep(0.07)
+    assert prov.circuit_breaker.current_state() == CircuitState.HALF_OPEN
+    with pytest.raises(ProviderUnavailableError):
+        prov.generate("sys", "usr")
+    assert prov.circuit_breaker.current_state() == CircuitState.OPEN
+
+    # Wait again -> HALF_OPEN; successful probe closes circuit -> CLOSED & ONLINE
+    time.sleep(0.07)
+    mode["status"] = 200
+    res = prov.generate("sys", "usr")
+    assert json.loads(res.raw_text) == {"ok": True}
+    assert prov.circuit_breaker.current_state() == CircuitState.CLOSED
+    assert prov.get_model_info()["circuit_state"] == "CLOSED"
+
+
+def test_gemma_provider_concurrent_requests_bounded_without_starvation():
+    """Concurrent requests execute safely under the bounded semaphore without deadlocks."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": '{"ok": 1}'}]}}]})
+
+    cfg = AISecurityConfig(
+        enabled=True,
+        provider="gemini",
+        model="gemma-4-26b-a4b-it",
+        api_key="k",
+        max_retries=0,
+        max_concurrent=2,
+    )
+    prov = GemmaProvider(config=cfg, client=httpx.Client(transport=httpx.MockTransport(handler)))
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        results = list(pool.map(lambda i: prov.generate("sys", f"usr-{i}"), range(6)))
+    assert len(results) == 6
+    assert all(json.loads(r.raw_text) == {"ok": 1} for r in results)

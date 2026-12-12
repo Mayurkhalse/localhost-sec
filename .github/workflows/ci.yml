@@ -88,7 +88,9 @@ jobs:
             backend/app/api/routes_auth.py \
             backend/app/api/routes_cyber_range.py \
             backend/app/api/routes_aegis.py \
-            backend/app/api/routes_approvals.py
+            backend/app/api/routes_approvals.py \
+            backend/app/api/routes_ai.py \
+            backend/app/ai_security/
 
       - name: Mypy type check
         run: |
@@ -113,7 +115,21 @@ jobs:
             backend/app/api/routes_auth.py \
             backend/app/api/routes_cyber_range.py \
             backend/app/api/routes_aegis.py \
-            backend/app/api/routes_approvals.py
+            backend/app/api/routes_approvals.py \
+            backend/app/api/routes_ai.py \
+            backend/app/ai_security/config.py \
+            backend/app/ai_security/schemas.py \
+            backend/app/ai_security/gemma_provider.py \
+            backend/app/ai_security/context_builder.py \
+            backend/app/ai_security/prompt_builder.py \
+            backend/app/ai_security/response_parser.py \
+            backend/app/ai_security/evidence_validator.py \
+            backend/app/ai_security/threat_assessment.py \
+            backend/app/ai_security/defense_recommender.py \
+            backend/app/ai_security/fallback.py \
+            backend/app/ai_security/audit.py \
+            backend/app/ai_security/reasoning_engine.py \
+            backend/app/ai_security/service.py
 
       - name: Validate architecture docs and Mermaid diagrams
         run: |
@@ -213,6 +229,7 @@ jobs:
       - name: Run integration test subset (PostgreSQL 16 + API + Lifecycle)
         run: |
           python -m pytest backend/tests/test_postgres_persistence.py \
+                 backend/tests/integration/ \
                  backend/tests/test_api_endpoints.py \
                  backend/tests/test_database_neo4j.py \
                  backend/tests/test_simulation_lifecycle.py -v

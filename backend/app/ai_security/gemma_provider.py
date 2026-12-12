@@ -1,10 +1,15 @@
 """
 Gemma / Gemini / OpenAI-Compatible Provider Implementation.
-Enforces bounded timeouts, bounded retries, and credential redaction.
+Enforces bounded timeouts, jittered exponential backoff with Retry-After,
+bounded concurrency, circuit breaker (CLOSED/OPEN/HALF_OPEN), and credential redaction.
 """
 
+import logging
+import random
 import re
+import threading
 import time
+from enum import Enum
 from typing import Any, Dict, Optional
 
 import httpx
@@ -14,7 +19,78 @@ from backend.app.ai_security.exceptions import ProviderTimeoutError, ProviderUna
 from backend.app.ai_security.provider import AIModelProvider, ProviderGenerationResult
 from backend.app.ai_security.schemas import OperatingState, ProviderHealthStatus
 
+logger = logging.getLogger("localhost.ai_provider")
+
 _KEY_QS_RE = re.compile(r"([?&]key=)[^&\s]+", re.IGNORECASE)
+_RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+
+
+class CircuitState(str, Enum):
+    CLOSED = "CLOSED"
+    OPEN = "OPEN"
+    HALF_OPEN = "HALF_OPEN"
+
+
+class ProviderCircuitBreaker:
+    """Thread-safe circuit breaker for transient upstream provider outages."""
+
+    def __init__(self, failure_threshold: int = 3, recovery_timeout_s: float = 30.0) -> None:
+        self.failure_threshold = max(1, failure_threshold)
+        self.recovery_timeout_s = max(0.01, recovery_timeout_s)
+        self._lock = threading.Lock()
+        self._state = CircuitState.CLOSED
+        self._consecutive_failures = 0
+        self._opened_at = 0.0
+        self._half_open_probe_in_flight = False
+
+    def current_state(self) -> CircuitState:
+        with self._lock:
+            if self._state == CircuitState.OPEN and (time.monotonic() - self._opened_at) >= self.recovery_timeout_s:
+                self._state = CircuitState.HALF_OPEN
+                self._half_open_probe_in_flight = False
+            return self._state
+
+    def allow_request(self) -> bool:
+        with self._lock:
+            if self._state == CircuitState.OPEN:
+                if (time.monotonic() - self._opened_at) >= self.recovery_timeout_s:
+                    self._state = CircuitState.HALF_OPEN
+                    self._half_open_probe_in_flight = True
+                    return True
+                return False
+            if self._state == CircuitState.HALF_OPEN:
+                if self._half_open_probe_in_flight:
+                    return False
+                self._half_open_probe_in_flight = True
+                return True
+            return True
+
+    def record_success(self) -> None:
+        with self._lock:
+            self._state = CircuitState.CLOSED
+            self._consecutive_failures = 0
+            self._half_open_probe_in_flight = False
+
+    def record_failure(self) -> None:
+        with self._lock:
+            self._half_open_probe_in_flight = False
+            if self._state == CircuitState.HALF_OPEN:
+                self._state = CircuitState.OPEN
+                self._opened_at = time.monotonic()
+                return
+            self._consecutive_failures += 1
+            if self._consecutive_failures >= self.failure_threshold:
+                self._state = CircuitState.OPEN
+                self._opened_at = time.monotonic()
+
+    def stats(self) -> Dict[str, Any]:
+        st = self.current_state()
+        return {
+            "state": st.value,
+            "consecutive_failures": self._consecutive_failures,
+            "failure_threshold": self.failure_threshold,
+            "recovery_timeout_s": self.recovery_timeout_s,
+        }
 
 
 def _redact_secrets(msg: str, api_key: str) -> str:
@@ -24,19 +100,41 @@ def _redact_secrets(msg: str, api_key: str) -> str:
     return cleaned
 
 
+def _parse_retry_after(header_val: Optional[str]) -> Optional[float]:
+    if not header_val:
+        return None
+    try:
+        secs = float(header_val.strip())
+        return max(0.0, min(30.0, secs))
+    except ValueError:
+        return None
+
+
 class GemmaProvider(AIModelProvider):
     """Real HTTP inference provider supporting Gemini API, local Gemma (Ollama), and OpenAI-compat servers."""
 
     def __init__(self, config: Optional[AISecurityConfig] = None, client: Optional[httpx.Client] = None) -> None:
         self.config = config or AISecurityConfig.from_env()
         self._owns_client = client is None
-        self._client = client or httpx.Client(timeout=self.config.timeout_s)
+        timeout = httpx.Timeout(
+            connect=min(self.config.connect_timeout_s, self.config.timeout_s),
+            read=self.config.timeout_s,
+            write=min(10.0, self.config.timeout_s),
+            pool=min(5.0, self.config.timeout_s),
+        )
+        self._client = client or httpx.Client(timeout=timeout)
+        self._semaphore = threading.BoundedSemaphore(self.config.max_concurrent)
+        self.circuit_breaker = ProviderCircuitBreaker(
+            failure_threshold=self.config.circuit_failure_threshold,
+            recovery_timeout_s=self.config.circuit_recovery_s,
+        )
 
     def get_model_info(self) -> Dict[str, str]:
         return {
             "provider": self.config.provider,
             "model": self.config.model,
             "base_url": self.config.base_url,
+            "circuit_state": self.circuit_breaker.current_state().value,
         }
 
     def health_check(self) -> ProviderHealthStatus:
@@ -57,6 +155,17 @@ class GemmaProvider(AIModelProvider):
                 credentials_configured=False,
                 healthy=False,
                 detail="Missing provider API key or local endpoint configuration",
+            )
+
+        cb_state = self.circuit_breaker.current_state()
+        if cb_state == CircuitState.OPEN:
+            return ProviderHealthStatus(
+                operating_state=OperatingState.DEGRADED,
+                provider=self.config.provider,
+                model=self.config.model,
+                credentials_configured=True,
+                healthy=False,
+                detail="Circuit breaker OPEN due to repeated upstream failures",
             )
 
         t0 = time.monotonic()
@@ -84,7 +193,7 @@ class GemmaProvider(AIModelProvider):
                 credentials_configured=True,
                 healthy=healthy,
                 latency_ms=latency_ms,
-                detail="Provider reachable" if healthy else f"HTTP {resp.status_code}",
+                detail=f"Provider reachable (circuit={cb_state.value})" if healthy else f"HTTP {resp.status_code}",
             )
         except Exception as exc:
             return ProviderHealthStatus(
@@ -97,42 +206,99 @@ class GemmaProvider(AIModelProvider):
             )
 
     def generate(
-        self, system_instruction: str, user_prompt: str, max_output_tokens: int = 1024
+        self, system_instruction: str, user_prompt: str, max_output_tokens: int = 2048
     ) -> ProviderGenerationResult:
         if not self.config.enabled:
             raise ProviderUnavailableError("AI reasoning is disabled (BASTIONX_AI_ENABLED=false)")
         if not self.config.has_credentials():
             raise ProviderUnavailableError("AI provider credentials are not configured")
 
-        tokens = min(max_output_tokens, self.config.max_output_tokens)
-        last_exc: Optional[Exception] = None
+        if not self.circuit_breaker.allow_request():
+            raise ProviderUnavailableError("Circuit breaker OPEN: provider temporarily bypassed")
 
-        for attempt in range(self.config.max_retries + 1):
-            t0 = time.monotonic()
-            try:
-                raw_text, usage = self._dispatch_request(system_instruction, user_prompt, tokens)
-                latency_ms = round((time.monotonic() - t0) * 1000.0, 2)
-                return ProviderGenerationResult(
-                    raw_text=raw_text,
-                    provider=self.config.provider,
-                    model=self.config.model,
-                    latency_ms=latency_ms,
-                    token_usage=usage,
-                )
-            except httpx.TimeoutException as exc:
-                last_exc = ProviderTimeoutError(
-                    _redact_secrets(f"Provider timeout on attempt {attempt + 1}: {exc}", self.config.api_key)
-                )
-            except (httpx.HTTPError, ValueError) as exc:
-                last_exc = ProviderUnavailableError(
-                    _redact_secrets(f"Provider error on attempt {attempt + 1}: {exc}", self.config.api_key)
-                )
-                if attempt < self.config.max_retries:
-                    time.sleep(0.5 * (attempt + 1))
+        acquired = self._semaphore.acquire(timeout=min(5.0, self.config.timeout_s))
+        if not acquired:
+            raise ProviderUnavailableError("Provider concurrency limit reached (overloaded)")
 
-        if isinstance(last_exc, ProviderTimeoutError):
-            raise last_exc
-        raise last_exc or ProviderUnavailableError("Provider failed without response")
+        try:
+            tokens = min(max_output_tokens, self.config.max_output_tokens)
+            deadline = time.monotonic() + self.config.retry_deadline_s
+            last_exc: Optional[Exception] = None
+
+            for attempt in range(self.config.max_retries + 1):
+                t0 = time.monotonic()
+                try:
+                    raw_text, usage = self._dispatch_request(system_instruction, user_prompt, tokens)
+                    latency_ms = round((time.monotonic() - t0) * 1000.0, 2)
+                    self.circuit_breaker.record_success()
+                    return ProviderGenerationResult(
+                        raw_text=raw_text,
+                        provider=self.config.provider,
+                        model=self.config.model,
+                        latency_ms=latency_ms,
+                        token_usage=usage,
+                    )
+                except httpx.TimeoutException as exc:
+                    dt_ms = round((time.monotonic() - t0) * 1000.0, 2)
+                    last_exc = ProviderTimeoutError(
+                        _redact_secrets(
+                            f"Provider timeout on attempt {attempt + 1} ({dt_ms}ms): {exc}",
+                            self.config.api_key,
+                        )
+                    )
+                    self._sleep_backoff(attempt, None, deadline)
+                except httpx.HTTPStatusError as exc:
+                    status_code = exc.response.status_code
+                    dt_ms = round((time.monotonic() - t0) * 1000.0, 2)
+                    retry_after = _parse_retry_after(exc.response.headers.get("Retry-After"))
+                    last_exc = ProviderUnavailableError(
+                        f"Provider HTTP {status_code} on attempt {attempt + 1} ({dt_ms}ms, model={self.config.model})"
+                    )
+                    logger.warning(
+                        "AI provider HTTP %d (provider=%s, model=%s, attempt=%d, duration_ms=%.1f)",
+                        status_code,
+                        self.config.provider,
+                        self.config.model,
+                        attempt + 1,
+                        dt_ms,
+                    )
+                    # Do not retry permanent 4xx errors (400/401/403/404)
+                    if status_code not in _RETRYABLE_STATUS_CODES:
+                        break
+                    if not self._sleep_backoff(attempt, retry_after, deadline):
+                        break
+                except (httpx.HTTPError, ValueError) as exc:
+                    dt_ms = round((time.monotonic() - t0) * 1000.0, 2)
+                    last_exc = ProviderUnavailableError(
+                        _redact_secrets(
+                            f"Provider error on attempt {attempt + 1} ({dt_ms}ms): {exc}",
+                            self.config.api_key,
+                        )
+                    )
+                    if not self._sleep_backoff(attempt, None, deadline):
+                        break
+
+            # Only record circuit breaker failure on transient/network errors (not 400/401/403/404)
+            self.circuit_breaker.record_failure()
+            if isinstance(last_exc, ProviderTimeoutError):
+                raise last_exc
+            raise last_exc or ProviderUnavailableError("Provider failed without response")
+        finally:
+            self._semaphore.release()
+
+    def _sleep_backoff(self, attempt: int, retry_after: Optional[float], deadline: float) -> bool:
+        if attempt >= self.config.max_retries:
+            return False
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.05:
+            return False
+        base = min(8.0, 0.5 * (2**attempt))
+        jittered = random.uniform(0.5 * base, base)
+        delay = retry_after if retry_after is not None else jittered
+        delay = min(delay, remaining)
+        if delay > 0:
+            time.sleep(delay)
+        return True
 
     def _dispatch_request(
         self, system_instruction: str, user_prompt: str, max_tokens: int

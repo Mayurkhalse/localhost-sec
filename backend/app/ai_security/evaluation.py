@@ -8,7 +8,7 @@ import json
 import statistics
 import time
 import uuid
-from typing import Dict, List
+from typing import Dict, List, Tuple
 
 import httpx
 
@@ -54,7 +54,7 @@ def run_domain_c_evaluation(provider: AIModelProvider, config: AISecurityConfig)
     engine = AISecurityReasoningEngine(provider=provider, config=config)
     ddps = DynamicDefensivePolicyStack(cooldown_steps=0)
 
-    scenarios = [
+    scenarios: List[Tuple[str, str, str, Dict[str, object]]] = [
         ("t1110_brute_force", "T1110", "HIGH", {"failed_logins": 40}),
         ("t1190_exploit", "T1190", "CRITICAL", {"app_exploit_score": 0.95}),
         ("t1048_exfil", "T1048", "HIGH", {"egress_mb": 180.0}),

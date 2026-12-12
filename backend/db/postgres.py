@@ -80,10 +80,13 @@ def get_db():
 
 
 def init_db(target_engine=None):
-    """Initialises all declared tables on target engine (defaults to global engine)."""
+    """Initialises all declared tables and runs versioned migrations on target engine."""
+    from backend.db.migrations import run_migrations
+
     e = target_engine or engine
     try:
         Base.metadata.create_all(bind=e)
+        run_migrations(e)
     except Exception as exc:
         print(f"[Warning] Failed to initialize tables on {e.url}: {exc}")
         Base.metadata.create_all(bind=_fallback_engine)

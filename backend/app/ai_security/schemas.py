@@ -107,9 +107,22 @@ class ProviderHealthStatus(BaseModel):
     detail: str
 
 
+class ExecutionClassification(str, Enum):
+    AI_INFERENCE = "AI_INFERENCE"
+    DETERMINISTIC_FALLBACK = "DETERMINISTIC_FALLBACK"
+    PROVIDER_ERROR = "PROVIDER_ERROR"
+    SKIPPED = "SKIPPED"
+
+
 class EvaluationCaseResult(BaseModel):
     case_id: str
     scenario_type: str
+    provider: str = ""
+    model: str = ""
+    execution_classification: ExecutionClassification
+    provider_request_status: str = "UNKNOWN"
+    retry_count: int = 0
+    circuit_state: str = "CLOSED"
     schema_valid: bool
     evidence_valid: bool
     technique_precision: float
@@ -118,16 +131,47 @@ class EvaluationCaseResult(BaseModel):
     ddps_compatible: bool
     latency_ms: float
     origin: ResponseOrigin
+    failure_reason: Optional[str] = None
+
+
+class FallbackMetricsSummary(BaseModel):
+    fallback_count: int = 0
+    fallback_reasons: Dict[str, int] = Field(default_factory=dict)
+    median_latency_ms: Optional[float] = None
+    output_schema_valid_rate: Optional[float] = None
+    ddps_safety_rate: Optional[float] = None
+
+
+class ProviderReliabilitySummary(BaseModel):
+    total_attempts: int = 0
+    successful_requests: int = 0
+    http_429_count: int = 0
+    http_500_count: int = 0
+    http_502_count: int = 0
+    http_503_count: int = 0
+    http_504_count: int = 0
+    read_timeout_count: int = 0
+    connection_failure_count: int = 0
+    retry_success_count: int = 0
+    circuit_breaker_openings: int = 0
+    provider_recovery_count: int = 0
 
 
 class EvaluationSuiteSummary(BaseModel):
     total_cases: int
-    schema_valid_rate: float
-    evidence_validity_rate: float
-    mean_technique_precision: float
-    mean_technique_recall: float
-    unsupported_claim_rate: float
-    ddps_compatibility_rate: float
-    median_latency_ms: float
-    p95_latency_ms: float
+    ai_inference_cases: int = 0
+    fallback_cases: int = 0
+    provider_error_cases: int = 0
+    skipped_cases: int = 0
+    live_metrics_available: bool = False
+    schema_valid_rate: Optional[float] = None
+    evidence_validity_rate: Optional[float] = None
+    mean_technique_precision: Optional[float] = None
+    mean_technique_recall: Optional[float] = None
+    unsupported_claim_rate: Optional[float] = None
+    ddps_compatibility_rate: Optional[float] = None
+    median_latency_ms: Optional[float] = None
+    p95_latency_ms: Optional[float] = None
+    fallback_metrics: FallbackMetricsSummary = Field(default_factory=FallbackMetricsSummary)
+    provider_reliability: ProviderReliabilitySummary = Field(default_factory=ProviderReliabilitySummary)
     cases: List[EvaluationCaseResult] = Field(default_factory=list)

@@ -8,7 +8,7 @@ import json
 import statistics
 import time
 import uuid
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import httpx
 
@@ -18,7 +18,14 @@ from backend.app.ai_security.gemma_provider import GemmaProvider
 from backend.app.ai_security.mitre_context import get_mitre_context
 from backend.app.ai_security.provider import AIModelProvider
 from backend.app.ai_security.reasoning_engine import AISecurityReasoningEngine
-from backend.app.ai_security.schemas import EvaluationCaseResult, EvaluationSuiteSummary
+from backend.app.ai_security.schemas import (
+    EvaluationCaseResult,
+    EvaluationSuiteSummary,
+    ExecutionClassification,
+    FallbackMetricsSummary,
+    ProviderReliabilitySummary,
+    ResponseOrigin,
+)
 from backend.app.ddps.policy_stack import DynamicDefensivePolicyStack
 from backend.app.schemas.models import DefensiveActionProposal
 
@@ -50,9 +57,33 @@ def _build_eval_context(
     )
 
 
+def _check_ddps_compatible(ddps: DynamicDefensivePolicyStack, recommended_actions: list) -> bool:
+    idx_map = {
+        "edge_rate_limit_level": 0,
+        "connection_limit_level": 1,
+        "app_quota_level": 2,
+        "auth_throttle_level": 3,
+        "app_concurrency_level": 4,
+        "segmentation_mode": 5,
+        "egress_limit_level": 6,
+        "workload_priority_level": 7,
+    }
+    for act in recommended_actions:
+        if act.action_type not in idx_map:
+            return False
+        vec = [0] * 8
+        vec[idx_map[act.action_type]] = act.target_level
+        prop = DefensiveActionProposal.from_list(vec)
+        if not ddps.validate_omega_5(prop).passed:
+            return False
+    return True
+
+
 def run_domain_c_evaluation(provider: AIModelProvider, config: AISecurityConfig) -> EvaluationSuiteSummary:
     engine = AISecurityReasoningEngine(provider=provider, config=config)
     ddps = DynamicDefensivePolicyStack(cooldown_steps=0)
+    if hasattr(provider, "reset_reliability_stats"):
+        provider.reset_reliability_stats()
 
     scenarios: List[Tuple[str, str, str, Dict[str, object]]] = [
         ("t1110_brute_force", "T1110", "HIGH", {"failed_logins": 40}),
@@ -78,65 +109,151 @@ def run_domain_c_evaluation(provider: AIModelProvider, config: AISecurityConfig)
     for cid, tech, sev, meta in scenarios:
         ctx = _build_eval_context(cid, tech, sev, meta)
         t0 = time.monotonic()
-        resp, _ = engine.reason(ctx)
-        lat_ms = round((time.monotonic() - t0) * 1000.0, 2)
+        info = provider.get_model_info()
+        prov_name = info.get("provider", config.provider)
+        model_name = info.get("model", config.model)
 
-        expected = {tech} if tech else set()
-        predicted = set(resp.attack_analysis.techniques)
-        tp = len(expected & predicted)
-        prec = tp / len(predicted) if predicted else (1.0 if not expected else 0.0)
-        rec = tp / len(expected) if expected else 1.0
-
-        ev_valid = all(e.evidence_id in ctx.valid_evidence_ids for e in resp.evidence)
-        unsupported = sum(1 for e in resp.evidence if not e.verified)
-
-        # Check DDPS compatibility of recommended actions
-        ddps_ok = True
-        for act in resp.recommended_actions:
-            vec = [0] * 8
-            idx_map = {
-                "edge_rate_limit_level": 0,
-                "connection_limit_level": 1,
-                "app_quota_level": 2,
-                "auth_throttle_level": 3,
-                "app_concurrency_level": 4,
-                "segmentation_mode": 5,
-                "egress_limit_level": 6,
-                "workload_priority_level": 7,
-            }
-            vec[idx_map[act.action_type]] = act.target_level
-            prop = DefensiveActionProposal.from_list(vec)
-            if not ddps.validate_omega_5(prop).passed:
-                ddps_ok = False
-
-        results.append(
-            EvaluationCaseResult(
-                case_id=cid,
-                scenario_type=tech or "benign",
-                schema_valid=True,
-                evidence_valid=ev_valid,
-                technique_precision=prec,
-                technique_recall=rec,
-                unsupported_claims=unsupported,
-                ddps_compatible=ddps_ok,
-                latency_ms=lat_ms,
-                origin=resp.model_metadata.origin,
+        try:
+            resp, err = engine.reason(ctx)
+            lat_ms = round((time.monotonic() - t0) * 1000.0, 2)
+            call_tel = (
+                provider.get_last_call_telemetry()
+                if hasattr(provider, "get_last_call_telemetry")
+                else {"status": "OK" if err is None else "FALLBACK", "retry_count": 0}
             )
-        )
+            cb_state = provider.get_model_info().get("circuit_state", "CLOSED")
 
-    lats = sorted(r.latency_ms for r in results)
-    p95_idx = min(len(lats) - 1, int(0.95 * len(lats)))
-    n = len(results)
+            if err is None and resp.model_metadata.origin == ResponseOrigin.AI_INFERENCE:
+                classification = ExecutionClassification.AI_INFERENCE
+            else:
+                classification = ExecutionClassification.DETERMINISTIC_FALLBACK
+
+            expected = {tech} if tech else set()
+            predicted = set(resp.attack_analysis.techniques)
+            tp = len(expected & predicted)
+            prec = tp / len(predicted) if predicted else (1.0 if not expected else 0.0)
+            rec = tp / len(expected) if expected else 1.0
+
+            ev_valid = all(e.evidence_id in ctx.valid_evidence_ids for e in resp.evidence)
+            unsupported = sum(1 for e in resp.evidence if not e.verified)
+            ddps_ok = _check_ddps_compatible(ddps, resp.recommended_actions)
+
+            results.append(
+                EvaluationCaseResult(
+                    case_id=cid,
+                    scenario_type=tech or "benign",
+                    provider=prov_name,
+                    model=model_name,
+                    execution_classification=classification,
+                    provider_request_status=str(call_tel.get("status", "UNKNOWN")),
+                    retry_count=int(call_tel.get("retry_count", 0)),
+                    circuit_state=cb_state,
+                    schema_valid=True,
+                    evidence_valid=ev_valid,
+                    technique_precision=round(prec, 4),
+                    technique_recall=round(rec, 4),
+                    unsupported_claims=unsupported,
+                    ddps_compatible=ddps_ok,
+                    latency_ms=lat_ms,
+                    origin=resp.model_metadata.origin,
+                    failure_reason=err,
+                )
+            )
+        except Exception as exc:
+            lat_ms = round((time.monotonic() - t0) * 1000.0, 2)
+            call_tel = (
+                provider.get_last_call_telemetry()
+                if hasattr(provider, "get_last_call_telemetry")
+                else {"status": "ERROR", "retry_count": 0}
+            )
+            cb_state = provider.get_model_info().get("circuit_state", "CLOSED")
+            results.append(
+                EvaluationCaseResult(
+                    case_id=cid,
+                    scenario_type=tech or "benign",
+                    provider=prov_name,
+                    model=model_name,
+                    execution_classification=ExecutionClassification.PROVIDER_ERROR,
+                    provider_request_status=str(call_tel.get("status", "ERROR")),
+                    retry_count=int(call_tel.get("retry_count", 0)),
+                    circuit_state=cb_state,
+                    schema_valid=False,
+                    evidence_valid=False,
+                    technique_precision=0.0,
+                    technique_recall=0.0,
+                    unsupported_claims=0,
+                    ddps_compatible=False,
+                    latency_ms=lat_ms,
+                    origin=ResponseOrigin.DETERMINISTIC_FALLBACK,
+                    failure_reason=f"{type(exc).__name__}: {exc}",
+                )
+            )
+
+    ai_cases = [r for r in results if r.execution_classification == ExecutionClassification.AI_INFERENCE]
+    fb_cases = [r for r in results if r.execution_classification == ExecutionClassification.DETERMINISTIC_FALLBACK]
+    err_cases = [r for r in results if r.execution_classification == ExecutionClassification.PROVIDER_ERROR]
+    skip_cases = [r for r in results if r.execution_classification == ExecutionClassification.SKIPPED]
+
+    live_available = len(ai_cases) > 0
+    schema_rate: Optional[float] = None
+    ev_rate: Optional[float] = None
+    mean_prec: Optional[float] = None
+    mean_rec: Optional[float] = None
+    unsup_rate: Optional[float] = None
+    ddps_rate: Optional[float] = None
+    med_lat: Optional[float] = None
+    p95_lat: Optional[float] = None
+
+    if ai_cases:
+        n_ai = len(ai_cases)
+        ai_lats = sorted(r.latency_ms for r in ai_cases)
+        p95_idx = min(len(ai_lats) - 1, int(0.95 * len(ai_lats)))
+        schema_rate = round(sum(1 for r in ai_cases if r.schema_valid) / n_ai, 4)
+        ev_rate = round(sum(1 for r in ai_cases if r.evidence_valid) / n_ai, 4)
+        mean_prec = round(statistics.mean(r.technique_precision for r in ai_cases), 4)
+        mean_rec = round(statistics.mean(r.technique_recall for r in ai_cases), 4)
+        unsup_rate = round(sum(1 for r in ai_cases if r.unsupported_claims > 0) / n_ai, 4)
+        ddps_rate = round(sum(1 for r in ai_cases if r.ddps_compatible) / n_ai, 4)
+        med_lat = round(statistics.median(ai_lats), 2)
+        p95_lat = round(ai_lats[p95_idx], 2)
+
+    fb_reasons: Dict[str, int] = {}
+    for r in fb_cases:
+        key = r.provider_request_status or "FALLBACK"
+        fb_reasons[key] = fb_reasons.get(key, 0) + 1
+
+    fb_summary = FallbackMetricsSummary(
+        fallback_count=len(fb_cases),
+        fallback_reasons=fb_reasons,
+        median_latency_ms=round(statistics.median([r.latency_ms for r in fb_cases]), 2) if fb_cases else None,
+        output_schema_valid_rate=(
+            round(sum(1 for r in fb_cases if r.schema_valid) / len(fb_cases), 4) if fb_cases else None
+        ),
+        ddps_safety_rate=(
+            round(sum(1 for r in fb_cases if r.ddps_compatible) / len(fb_cases), 4) if fb_cases else None
+        ),
+    )
+
+    rel_dict = provider.reliability_stats() if hasattr(provider, "reliability_stats") else {}
+    rel_summary = ProviderReliabilitySummary(**rel_dict) if rel_dict else ProviderReliabilitySummary()
+
     return EvaluationSuiteSummary(
-        total_cases=n,
-        schema_valid_rate=sum(1 for r in results if r.schema_valid) / n,
-        evidence_validity_rate=sum(1 for r in results if r.evidence_valid) / n,
-        mean_technique_precision=round(statistics.mean(r.technique_precision for r in results), 4),
-        mean_technique_recall=round(statistics.mean(r.technique_recall for r in results), 4),
-        unsupported_claim_rate=sum(1 for r in results if r.unsupported_claims > 0) / n,
-        ddps_compatibility_rate=sum(1 for r in results if r.ddps_compatible) / n,
-        median_latency_ms=round(statistics.median(lats), 2),
-        p95_latency_ms=round(lats[p95_idx], 2),
+        total_cases=len(results),
+        ai_inference_cases=len(ai_cases),
+        fallback_cases=len(fb_cases),
+        provider_error_cases=len(err_cases),
+        skipped_cases=len(skip_cases),
+        live_metrics_available=live_available,
+        schema_valid_rate=schema_rate,
+        evidence_validity_rate=ev_rate,
+        mean_technique_precision=mean_prec,
+        mean_technique_recall=mean_rec,
+        unsupported_claim_rate=unsup_rate,
+        ddps_compatibility_rate=ddps_rate,
+        median_latency_ms=med_lat,
+        p95_latency_ms=p95_lat,
+        fallback_metrics=fb_summary,
+        provider_reliability=rel_summary,
         cases=results,
     )
 
@@ -163,11 +280,11 @@ def build_contract_eval_provider() -> GemmaProvider:
 
     def handler(request: httpx.Request) -> httpx.Response:
         body_text = request.content.decode("utf-8", errors="ignore")
-        if '"trigger": "malformed"' in body_text:
+        if "eval-malformed_output_case" in body_text or ("trigger" in body_text and "malformed" in body_text):
             return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "NOT_JSON_OUTPUT"}]}}]})
-        if '"trigger": "timeout"' in body_text:
+        if "eval-timeout_case" in body_text or ("trigger" in body_text and "timeout" in body_text):
             raise httpx.ReadTimeout("Simulated provider timeout")
-        if '"trigger": "outage"' in body_text:
+        if "eval-outage_case" in body_text or ("trigger" in body_text and "outage" in body_text):
             return httpx.Response(503, json={"error": "Service Unavailable"})
 
         req_json = json.loads(body_text)

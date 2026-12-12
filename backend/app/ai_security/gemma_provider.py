@@ -42,6 +42,8 @@ class ProviderCircuitBreaker:
         self._consecutive_failures = 0
         self._opened_at = 0.0
         self._half_open_probe_in_flight = False
+        self.openings_count = 0
+        self.recovery_count = 0
 
     def current_state(self) -> CircuitState:
         with self._lock:
@@ -67,6 +69,8 @@ class ProviderCircuitBreaker:
 
     def record_success(self) -> None:
         with self._lock:
+            if self._state == CircuitState.HALF_OPEN:
+                self.recovery_count += 1
             self._state = CircuitState.CLOSED
             self._consecutive_failures = 0
             self._half_open_probe_in_flight = False
@@ -77,9 +81,12 @@ class ProviderCircuitBreaker:
             if self._state == CircuitState.HALF_OPEN:
                 self._state = CircuitState.OPEN
                 self._opened_at = time.monotonic()
+                self.openings_count += 1
                 return
             self._consecutive_failures += 1
             if self._consecutive_failures >= self.failure_threshold:
+                if self._state != CircuitState.OPEN:
+                    self.openings_count += 1
                 self._state = CircuitState.OPEN
                 self._opened_at = time.monotonic()
 
@@ -128,6 +135,42 @@ class GemmaProvider(AIModelProvider):
             failure_threshold=self.config.circuit_failure_threshold,
             recovery_timeout_s=self.config.circuit_recovery_s,
         )
+        self._stats_lock = threading.Lock()
+        self._stats: Dict[str, int] = {
+            "total_attempts": 0,
+            "successful_requests": 0,
+            "http_429_count": 0,
+            "http_500_count": 0,
+            "http_502_count": 0,
+            "http_503_count": 0,
+            "http_504_count": 0,
+            "read_timeout_count": 0,
+            "connection_failure_count": 0,
+            "retry_success_count": 0,
+        }
+        self._last_call: Dict[str, Any] = {"status": "IDLE", "retry_count": 0}
+
+    def _inc_stat(self, key: str, delta: int = 1) -> None:
+        with self._stats_lock:
+            self._stats[key] = self._stats.get(key, 0) + delta
+
+    def reliability_stats(self) -> Dict[str, int]:
+        with self._stats_lock:
+            out = dict(self._stats)
+        out["circuit_breaker_openings"] = self.circuit_breaker.openings_count
+        out["provider_recovery_count"] = self.circuit_breaker.recovery_count
+        return out
+
+    def reset_reliability_stats(self) -> None:
+        with self._stats_lock:
+            for k in self._stats:
+                self._stats[k] = 0
+        self.circuit_breaker.openings_count = 0
+        self.circuit_breaker.recovery_count = 0
+
+    def get_last_call_telemetry(self) -> Dict[str, Any]:
+        with self._stats_lock:
+            return dict(self._last_call)
 
     def get_model_info(self) -> Dict[str, str]:
         return {
@@ -214,22 +257,35 @@ class GemmaProvider(AIModelProvider):
             raise ProviderUnavailableError("AI provider credentials are not configured")
 
         if not self.circuit_breaker.allow_request():
+            with self._stats_lock:
+                self._last_call = {"status": "CIRCUIT_OPEN", "retry_count": 0}
             raise ProviderUnavailableError("Circuit breaker OPEN: provider temporarily bypassed")
 
         acquired = self._semaphore.acquire(timeout=min(5.0, self.config.timeout_s))
         if not acquired:
+            with self._stats_lock:
+                self._last_call = {"status": "OVERLOADED", "retry_count": 0}
             raise ProviderUnavailableError("Provider concurrency limit reached (overloaded)")
 
         try:
             tokens = min(max_output_tokens, self.config.max_output_tokens)
             deadline = time.monotonic() + self.config.retry_deadline_s
             last_exc: Optional[Exception] = None
+            attempts_used = 0
+            last_status = "UNKNOWN"
 
             for attempt in range(self.config.max_retries + 1):
+                attempts_used = attempt + 1
+                self._inc_stat("total_attempts")
                 t0 = time.monotonic()
                 try:
                     raw_text, usage = self._dispatch_request(system_instruction, user_prompt, tokens)
                     latency_ms = round((time.monotonic() - t0) * 1000.0, 2)
+                    self._inc_stat("successful_requests")
+                    if attempt > 0:
+                        self._inc_stat("retry_success_count")
+                    with self._stats_lock:
+                        self._last_call = {"status": "HTTP_200", "retry_count": attempt}
                     self.circuit_breaker.record_success()
                     return ProviderGenerationResult(
                         raw_text=raw_text,
@@ -240,17 +296,23 @@ class GemmaProvider(AIModelProvider):
                     )
                 except httpx.TimeoutException as exc:
                     dt_ms = round((time.monotonic() - t0) * 1000.0, 2)
+                    self._inc_stat("read_timeout_count")
+                    last_status = "TIMEOUT"
                     last_exc = ProviderTimeoutError(
                         _redact_secrets(
                             f"Provider timeout on attempt {attempt + 1} ({dt_ms}ms): {exc}",
                             self.config.api_key,
                         )
                     )
-                    self._sleep_backoff(attempt, None, deadline)
+                    if not self._sleep_backoff(attempt, None, deadline):
+                        break
                 except httpx.HTTPStatusError as exc:
                     status_code = exc.response.status_code
                     dt_ms = round((time.monotonic() - t0) * 1000.0, 2)
                     retry_after = _parse_retry_after(exc.response.headers.get("Retry-After"))
+                    last_status = f"HTTP_{status_code}"
+                    if status_code in (429, 500, 502, 503, 504):
+                        self._inc_stat(f"http_{status_code}_count")
                     last_exc = ProviderUnavailableError(
                         f"Provider HTTP {status_code} on attempt {attempt + 1} ({dt_ms}ms, model={self.config.model})"
                     )
@@ -269,6 +331,11 @@ class GemmaProvider(AIModelProvider):
                         break
                 except (httpx.HTTPError, ValueError) as exc:
                     dt_ms = round((time.monotonic() - t0) * 1000.0, 2)
+                    if isinstance(exc, httpx.ConnectError):
+                        self._inc_stat("connection_failure_count")
+                        last_status = "CONNECT_ERROR"
+                    else:
+                        last_status = type(exc).__name__
                     last_exc = ProviderUnavailableError(
                         _redact_secrets(
                             f"Provider error on attempt {attempt + 1} ({dt_ms}ms): {exc}",
@@ -278,6 +345,8 @@ class GemmaProvider(AIModelProvider):
                     if not self._sleep_backoff(attempt, None, deadline):
                         break
 
+            with self._stats_lock:
+                self._last_call = {"status": last_status, "retry_count": max(0, attempts_used - 1)}
             # Only record circuit breaker failure on transient/network errors (not 400/401/403/404)
             self.circuit_breaker.record_failure()
             if isinstance(last_exc, ProviderTimeoutError):

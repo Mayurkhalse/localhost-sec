@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.db.models import (
@@ -36,8 +37,23 @@ SCENARIO_TO_DB = {
 }
 
 
+class PersistenceOutcome(BaseModel):
+    """Structured outcome for runtime episode persistence."""
+
+    success: bool
+    status: str  # "persisted" | "degraded_failed"
+    run_id: Optional[str] = None
+    persisted_counts: Dict[str, int] = Field(default_factory=dict)
+    failed_table: Optional[str] = None
+    failed_operation: Optional[str] = None
+    error: Optional[str] = None
+
+
 class RuntimePersistenceService:
     """Persists Domain A RL decisions, DDPS approvals/violations, and evaluation results."""
+
+    def __init__(self) -> None:
+        self.last_outcome: Optional[PersistenceOutcome] = None
 
     @staticmethod
     def _get_session(db: Optional[Session] = None) -> tuple[Session, bool]:
@@ -57,11 +73,44 @@ class RuntimePersistenceService:
         """
         Persists a SimulationRun, its RLAction / ActionApproval / SecurityViolation rows,
         and a single EvaluationResult in one transaction. Returns run_id string on success.
+        Detailed outcome is always stored in `self.last_outcome`.
+        """
+        outcome = self.persist_episode_records_with_outcome(
+            experiment_id=experiment_id,
+            environment_id=environment_id,
+            scenario_name=scenario_name,
+            step_records=step_records,
+            final_metrics=final_metrics,
+            db=db,
+        )
+        return outcome.run_id if outcome.success else None
+
+    def persist_episode_records_with_outcome(
+        self,
+        experiment_id: str,
+        environment_id: str,
+        scenario_name: str,
+        step_records: List[Dict[str, Any]],
+        final_metrics: Dict[str, Any],
+        db: Optional[Session] = None,
+    ) -> PersistenceOutcome:
+        """
+        Persists episode records atomically and returns a structured PersistenceOutcome
+        distinguishing successful commit from degraded/failed persistence.
         """
         session, should_close = self._get_session(db)
         db_env_id = ENV_ID_TO_DB.get(environment_id, "ENV-B")
         db_scenario_id, default_tech = SCENARIO_TO_DB.get(scenario_name, ("brute_force", "T1110"))
         run_uuid = uuid.uuid4()
+        current_table = "simulation_runs"
+        current_op = "insert"
+        counts = {
+            "simulation_runs": 0,
+            "rl_actions": 0,
+            "action_approvals": 0,
+            "security_violations": 0,
+            "evaluation_results": 0,
+        }
 
         try:
             now = datetime.now(timezone.utc)
@@ -81,9 +130,12 @@ class RuntimePersistenceService:
             )
             session.add(sim_run)
             session.flush()
+            counts["simulation_runs"] += 1
 
             for rec in step_records:
                 corr_id = uuid.uuid4()
+                current_table = "rl_actions"
+                current_op = "insert"
                 rl_act = RLAction(
                     rl_action_id=uuid.uuid4(),
                     run_id=run_uuid,
@@ -97,7 +149,10 @@ class RuntimePersistenceService:
                 )
                 session.add(rl_act)
                 session.flush()
+                counts["rl_actions"] += 1
 
+                current_table = "action_approvals"
+                current_op = "insert"
                 approved = bool(rec.get("is_approved", True))
                 rejection_reason = rec.get("rejection_reason")
                 approval = ActionApproval(
@@ -114,7 +169,10 @@ class RuntimePersistenceService:
                 )
                 session.add(approval)
                 session.flush()
+                counts["action_approvals"] += 1
 
+                current_table = "security_violations"
+                current_op = "insert"
                 for viol in rec.get("violations", []):
                     session.add(
                         SecurityViolation(
@@ -126,10 +184,14 @@ class RuntimePersistenceService:
                             severity=viol.get("severity", "high"),
                         )
                     )
+                    counts["security_violations"] += 1
 
             # Avoid duplicate EvaluationResult
+            current_table = "evaluation_results"
+            current_op = "query"
             existing_eval = session.query(EvaluationResult).filter_by(run_id=run_uuid).first()
             if not existing_eval:
+                current_op = "insert"
                 avail_pct = final_metrics.get("effective_availability_pct")
                 legit_rate = round(float(avail_pct) / 100.0, 4) if avail_pct is not None else None
                 mttc = final_metrics.get("mean_time_to_containment_s")
@@ -152,13 +214,39 @@ class RuntimePersistenceService:
                         resource_degradation_index=min(9.9999, round(float(rdi), 4)) if rdi is not None else None,
                     )
                 )
+                counts["evaluation_results"] += 1
 
+            current_table = "transaction"
+            current_op = "commit"
             session.commit()
-            return str(run_uuid)
+            outcome = PersistenceOutcome(
+                success=True,
+                status="persisted",
+                run_id=str(run_uuid),
+                persisted_counts=counts,
+            )
+            self.last_outcome = outcome
+            return outcome
         except Exception as exc:
             session.rollback()
-            logger.warning("Runtime persistence skipped/failed for %s: %s", experiment_id, exc)
-            return None
+            logger.error(
+                "Runtime persistence failed for %s on %s (%s): %s",
+                experiment_id,
+                current_table,
+                current_op,
+                exc,
+            )
+            outcome = PersistenceOutcome(
+                success=False,
+                status="degraded_failed",
+                run_id=None,
+                persisted_counts={},
+                failed_table=current_table,
+                failed_operation=current_op,
+                error=f"{type(exc).__name__}: {exc}",
+            )
+            self.last_outcome = outcome
+            return outcome
         finally:
             if should_close:
                 session.close()

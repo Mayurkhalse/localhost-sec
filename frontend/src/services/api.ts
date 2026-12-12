@@ -100,3 +100,133 @@ export function subscribeToTelemetry(
   };
 }
 
+// ============================================================================
+// Sprint 03.1: Auth, Cyber-Range Orchestration, AEGIS & Human Approvals
+// ============================================================================
+
+const TOKEN_STORAGE_KEY = 'bastionx_auth_token';
+
+export function getAuthToken(): string | null {
+  try {
+    return window.localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthToken(token: string | null): void {
+  try {
+    if (token) window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    else window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
+
+function authHeaders(): Record<string, string> {
+  const token = getAuthToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+export async function loginUser(username: string, password: string) {
+  const res = await fetch(`${API_BASE}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Login failed' }));
+    throw new Error(err.detail || 'Login failed');
+  }
+  const data = await res.json();
+  setAuthToken(data.access_token);
+  return data;
+}
+
+export async function fetchCurrentUser() {
+  const res = await fetch(`${API_BASE}/auth/me`, { headers: authHeaders() });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+export async function createCyberRange(name: string, scenarioName: string = 'black_sky') {
+  const res = await fetch(`${API_BASE}/cyber-range/create`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ name, scenario_name: scenarioName, auto_start: true }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to create cyber-range' }));
+    throw new Error(err.detail || 'Failed to create cyber-range');
+  }
+  return res.json();
+}
+
+export async function fetchCyberRange(rangeId: string) {
+  const res = await fetch(`${API_BASE}/cyber-range/${rangeId}`, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Failed to fetch cyber-range');
+  return res.json();
+}
+
+export async function stopCyberRange(rangeId: string) {
+  const res = await fetch(`${API_BASE}/cyber-range/${rangeId}/stop`, {
+    method: 'POST',
+    headers: authHeaders(),
+  });
+  if (!res.ok) throw new Error('Failed to stop cyber-range');
+  return res.json();
+}
+
+export async function deleteCyberRange(rangeId: string) {
+  const res = await fetch(`${API_BASE}/cyber-range/${rangeId}`, {
+    method: 'DELETE',
+    headers: authHeaders(),
+  });
+  if (!res.ok) throw new Error('Failed to clean up cyber-range');
+  return res.json();
+}
+
+export async function fetchAegisDetections() {
+  const res = await fetch(`${API_BASE}/aegis/detections`, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Unauthorized or failed to fetch detections');
+  return res.json();
+}
+
+export async function fetchAegisIncidents() {
+  const res = await fetch(`${API_BASE}/aegis/incidents`, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Unauthorized or failed to fetch incidents');
+  return res.json();
+}
+
+export async function fetchPendingApprovals() {
+  const res = await fetch(`${API_BASE}/approvals/pending`, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Unauthorized or failed to fetch pending approvals');
+  return res.json();
+}
+
+export async function approveDefenseAction(approvalId: string, reason: string = 'Approved via operator console') {
+  const res = await fetch(`${API_BASE}/approvals/${approvalId}/approve`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ reason }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to approve action' }));
+    throw new Error(err.detail || 'Failed to approve action');
+  }
+  return res.json();
+}
+
+export async function rejectDefenseAction(approvalId: string, reason: string = 'Rejected via operator console') {
+  const res = await fetch(`${API_BASE}/approvals/${approvalId}/reject`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ reason }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to reject action' }));
+    throw new Error(err.detail || 'Failed to reject action');
+  }
+  return res.json();
+}
+

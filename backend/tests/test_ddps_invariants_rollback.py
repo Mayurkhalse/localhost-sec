@@ -91,3 +91,21 @@ def test_automatic_rollback_threshold_and_edge_cases():
     assert rb_fail.triggered is True
     assert rb_fail.success is False
     assert rb_fail.error is not None
+
+
+def test_rollback_rejects_invalid_and_non_finite_error_rates():
+    ddps = DynamicDefensivePolicyStack(cooldown_steps=0)
+    safe_initial = DefensiveActionProposal(edge_rate_limit_level=1, segmentation_mode=1)
+    active_policy = DefensiveActionProposal(edge_rate_limit_level=2, segmentation_mode=2)
+    ddps.validate_action(safe_initial, current_step=1)
+    ddps.validate_action(active_policy, current_step=2)
+
+    invalid_inputs = [None, "0.95", True, float("nan"), float("inf"), float("-inf"), -0.01, 1.01]
+    for idx, bad_val in enumerate(invalid_inputs, start=10):
+        res = ddps.evaluate_and_rollback(bad_val, step=idx, emit_event=False)
+        assert res.triggered is False
+        assert res.success is False
+        assert res.error is not None
+        assert ddps.current_enforced_policy == active_policy
+        assert ddps.last_known_safe_policy == safe_initial
+        assert ddps.rollback_count == 0

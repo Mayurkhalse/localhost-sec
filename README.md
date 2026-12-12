@@ -656,7 +656,46 @@ flowchart LR
 
 ---
 
-## 14. License & Contributing
+## 14. Testing, Quality Checks & CI/CD
+
+### Local Test Setup
+1. Create and activate the Python virtual environment and install runtime + dev dependencies:
+   ```bash
+   python -m venv .venv
+   # Windows: .\.venv\Scripts\activate | Linux/macOS: source .venv/bin/activate
+   pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+   ```
+2. Install frontend dependencies:
+   ```bash
+   cd frontend && npm ci
+   ```
+3. Copy `.env.example` to `.env` if running against local Docker services. Unit tests use `fakeredis` and in-memory SQLite, so no external services or `LOCALHOST_KEY1..4` secrets are required.
+
+### Running Tests & Quality Checks
+- **Backend unit & regression tests:** `pytest backend/tests/ -v` (or `make test-backend`)
+- **Backend coverage:** `pytest backend/tests/ -v --cov --cov-report=term-missing` (or `make coverage`)
+- **Backend lint & typecheck:** `ruff check backend/` and `mypy` (or `make lint`, `make typecheck`)
+- **Frontend tests, lint, typecheck & build:** `cd frontend && npm test && npm run lint && npm run typecheck && npm run build` (or `make test-frontend`)
+- **Integration tests (with Docker Postgres & Redis running):**
+  ```bash
+  docker compose up -d postgres redis
+  pytest backend/tests/test_api_endpoints.py backend/tests/test_database_neo4j.py backend/tests/test_simulation_lifecycle.py -v
+  ```
+- **Full local CI suite:** `make ci`
+
+### Environment Variables
+See [.env.example](.env.example) for all variables (`POSTGRES_*`, `NEO4J_*`, `REDIS_*`, `WS_CLIENT_QUEUE_SIZE` defaulting to `100` for per-client WebSocket queue bounds, and optional `LOCALHOST_KEY1..4` / `GEMMA_API_KEY`).
+
+### GitHub Actions CI Pipeline
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs automatically on `push` and `pull_request` to `main` and `develop` with four jobs:
+1. **`backend`**: Ruff lint/format, Mypy typecheck, and Pytest with coverage artifact upload (`coverage.xml`).
+2. **`frontend`**: `npm ci`, ESLint, `tsc --noEmit`, Vitest, and `vite build`.
+3. **`integration`**: Runs API, DB, and lifecycle tests against ephemeral `postgres:16-alpine` and `redis:7-alpine` service containers.
+4. **`security`**: Runs `bandit`, `pip-audit`, and `npm audit --audit-level=high`.
+
+---
+
+## 15. License & Contributing
 
 BASTION X is licensed under the **MIT License**. See [LICENSE](LICENSE) for details.
 

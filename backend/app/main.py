@@ -46,6 +46,14 @@ from backend.app.api.routes_simulations import router as router_simulations
 
 from backend.app.api.routes_policy import router as router_policy
 
+from backend.app.api.routes_auth import router as router_auth
+
+from backend.app.api.routes_cyber_range import router as router_cyber_range
+
+from backend.app.api.routes_aegis import router as router_aegis
+
+from backend.app.api.routes_approvals import router as router_approvals
+
 from backend.app.environments.docker_manager import docker_manager
 
 from backend.app.orchestrator.training_service import trainer_service
@@ -63,7 +71,11 @@ from backend.db.seed import seed_database
 
 async def lifespan(app: FastAPI):
 
-    """Initialises persistent schema and seeds environments & MITRE container techniques."""
+    """Initialises persistent schema, validates auth config, and seeds environments & MITRE techniques."""
+
+    from backend.app.auth.security import validate_auth_configuration
+
+    validate_auth_configuration()
 
     try:
 
@@ -134,6 +146,14 @@ app.include_router(router_mitre)
 app.include_router(router_simulations)
 
 app.include_router(router_policy)
+
+app.include_router(router_auth)
+
+app.include_router(router_cyber_range)
+
+app.include_router(router_aegis)
+
+app.include_router(router_approvals)
 
 
 

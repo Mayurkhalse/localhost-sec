@@ -1,0 +1,23 @@
+flowchart LR
+    User["Security Operator / Researcher"] -->|"HTTP / WebSocket (:8000 / :3000)"| Frontend["React 18 Frontend (frontend/dist)"]
+    Frontend -->|"REST & WS"| Backend["FastAPI Orchestrator (backend.app.main)"]
+
+    subgraph IMPLEMENTED ["Implemented Runtime Infrastructure"]
+        DomainA["Domain A: NetworkDefenseEnv + PPO + DDPS"]
+        PG[("PostgreSQL 16 (:5433)")]
+        Redis[("Redis 7 Pub/Sub (:6380)")]
+        Neo4j[("Neo4j 5 Ephemeral (:7687/7688)")]
+        Workers["Domain B Workers A..D (:8001..8004) [Synthetic HTTP]"]
+    end
+
+    Backend --> DomainA
+    Backend --> PG & Redis & Neo4j
+    Backend -->|"use_docker=true"| Workers
+
+    subgraph PLANNED ["Planned / Not Yet Implemented"]
+        DomainC_Ext["External Gemini / Gemma 4 API"]
+        DomainB_Real["Real Target Microservices (Nginx, JWT Auth, Locust)"]
+    end
+
+    Backend -.->|"PLANNED (Rule mock in gemma/service.py today)"| DomainC_Ext
+    Workers -.->|"PLANNED"| DomainB_Real

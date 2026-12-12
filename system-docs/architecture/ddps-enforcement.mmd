@@ -1,0 +1,12 @@
+flowchart LR
+    Prop["Proposed Action A_t in {0,1,2}^8"] --> Norm["Schema & Normalization"]
+    Norm --> O5["Ω5: Parameter Bounds {0,1,2}^8"]
+    O5 --> O1["Ω1: Auth Bypass Prevention"]
+    O1 --> O2["Ω2: Auth Never Disabled Under Load"]
+    O2 --> O3["Ω3: Block ci_runner -> database:5432"]
+    O3 --> O4["Ω4: Database Egress Ceiling"]
+    O4 --> Hyst["Hysteresis & 5-Step Cooldown"]
+    Hyst -->|"Rejected"| Rej["Keep Current Safe Policy + PolicyViolationRecord"]
+    Hyst -->|"Approved"| Enf["Enforce Policy + Update Safe Snapshot"]
+    Enf --> ErrMon["Monitor Step error_rate"]
+    ErrMon -->|"error_rate > 0.80"| RB["Automatic Rollback + ddps.rollback Event"]

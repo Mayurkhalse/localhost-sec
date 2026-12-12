@@ -1,0 +1,139 @@
+"""
+AEGIS Correlation Engine (Feature C).
+Deterministically groups detections into SecurityIncidents by (source, target, technique, time window),
+manages incident lifecycle (OPEN -> INVESTIGATING -> CONTAINED -> RESOLVED -> REOPENED), and persists evidence links.
+"""
+
+import uuid
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Dict, List
+
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from backend.app.aegis.detection_engine import DetectionOutput
+from backend.app.telemetry.redis_broker import broker
+from backend.db.models import IncidentDetectionLink, SecurityIncident
+
+SEVERITY_RANK = {"low": 1, "medium": 2, "high": 3, "critical": 4}
+
+
+class IncidentStatus(str, Enum):
+    OPEN = "OPEN"
+    INVESTIGATING = "INVESTIGATING"
+    CONTAINED = "CONTAINED"
+    RESOLVED = "RESOLVED"
+    REOPENED = "REOPENED"
+
+
+VALID_INCIDENT_TRANSITIONS: Dict[IncidentStatus, set[IncidentStatus]] = {
+    IncidentStatus.OPEN: {IncidentStatus.INVESTIGATING, IncidentStatus.CONTAINED, IncidentStatus.RESOLVED},
+    IncidentStatus.INVESTIGATING: {IncidentStatus.CONTAINED, IncidentStatus.RESOLVED},
+    IncidentStatus.CONTAINED: {IncidentStatus.RESOLVED, IncidentStatus.REOPENED},
+    IncidentStatus.RESOLVED: {IncidentStatus.REOPENED},
+    IncidentStatus.REOPENED: {IncidentStatus.INVESTIGATING, IncidentStatus.CONTAINED, IncidentStatus.RESOLVED},
+}
+
+
+class IncidentRecord(BaseModel):
+    incident_id: str
+    correlation_key: str
+    source_id: str
+    target_service: str
+    technique_id: str
+    severity: str
+    status: str
+    detection_count: int
+    summary: str
+
+
+class CorrelationEngine:
+    """Deterministic detection-to-incident correlation engine."""
+
+    def __init__(self, window_seconds: int = 300) -> None:
+        self.window_seconds = window_seconds
+
+    def correlate(self, db: Session, detections: List[DetectionOutput]) -> List[IncidentRecord]:
+        results: List[IncidentRecord] = []
+        for det in detections:
+            dt = datetime.fromisoformat(det.detected_at)
+            window_id = int(dt.timestamp() // self.window_seconds)
+            corr_key = f"{det.source_id}:{det.target_service}:{det.technique_id}:{window_id}"
+
+            incident = db.query(SecurityIncident).filter_by(correlation_key=corr_key).first()
+            det_uuid = uuid.UUID(det.detection_id)
+
+            if not incident:
+                incident = SecurityIncident(
+                    incident_id=uuid.uuid4(),
+                    correlation_key=corr_key,
+                    source_id=det.source_id,
+                    target_service=det.target_service,
+                    technique_id=det.technique_id,
+                    severity=det.severity,
+                    status=IncidentStatus.OPEN.value,
+                    detection_count=1,
+                    summary=det.explanation,
+                )
+                db.add(incident)
+                db.flush()
+            else:
+                if not det.deduplicated:
+                    incident.detection_count += 1
+                if SEVERITY_RANK.get(det.severity, 0) > SEVERITY_RANK.get(incident.severity, 0):
+                    incident.severity = det.severity
+                if incident.status in (IncidentStatus.RESOLVED.value, IncidentStatus.CONTAINED.value):
+                    incident.status = IncidentStatus.REOPENED.value
+                incident.updated_at = datetime.now(timezone.utc)
+
+            existing_link = (
+                db.query(IncidentDetectionLink)
+                .filter_by(incident_id=incident.incident_id, detection_id=det_uuid)
+                .first()
+            )
+            if not existing_link:
+                db.add(IncidentDetectionLink(incident_id=incident.incident_id, detection_id=det_uuid))
+
+            db.commit()
+            db.refresh(incident)
+
+            rec = IncidentRecord(
+                incident_id=str(incident.incident_id),
+                correlation_key=incident.correlation_key,
+                source_id=incident.source_id,
+                target_service=incident.target_service,
+                technique_id=incident.technique_id,
+                severity=incident.severity,
+                status=incident.status,
+                detection_count=incident.detection_count,
+                summary=incident.summary,
+            )
+            results.append(rec)
+            broker.publish_event("aegis.incidents", {"event_type": "aegis.incident", "incident": rec.model_dump()})
+        return results
+
+    def transition_incident(self, db: Session, incident_id: str, target: IncidentStatus) -> IncidentRecord:
+        inc = db.query(SecurityIncident).filter_by(incident_id=uuid.UUID(incident_id)).first()
+        if not inc:
+            raise KeyError(f"Incident {incident_id} not found")
+        current = IncidentStatus(inc.status)
+        if current != target and target not in VALID_INCIDENT_TRANSITIONS.get(current, set()):
+            raise ValueError(f"Invalid incident transition: {current.value} -> {target.value}")
+        inc.status = target.value
+        inc.updated_at = datetime.now(timezone.utc)
+        db.commit()
+        return IncidentRecord(
+            incident_id=str(inc.incident_id),
+            correlation_key=inc.correlation_key,
+            source_id=inc.source_id,
+            target_service=inc.target_service,
+            technique_id=inc.technique_id,
+            severity=inc.severity,
+            status=inc.status,
+            detection_count=inc.detection_count,
+            summary=inc.summary,
+        )
+
+
+correlation_engine = CorrelationEngine()

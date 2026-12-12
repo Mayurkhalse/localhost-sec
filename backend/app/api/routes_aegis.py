@@ -1,0 +1,117 @@
+"""
+FastAPI Routes for AEGIS Detection, Correlation, and Defense State Machine (/api/v1/aegis/*).
+Protected by RBAC.
+"""
+
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from backend.app.aegis.correlation_engine import correlation_engine
+from backend.app.aegis.defense_state_machine import defense_state_machine
+from backend.app.aegis.detection_engine import detection_engine
+from backend.app.auth.security import AuthenticatedUser, require_permission
+from backend.app.schemas.models import DefensiveActionProposal
+from backend.db.models import SecurityIncident, TechniqueDetection
+from backend.db.postgres import get_db
+
+router = APIRouter(prefix="/api/v1/aegis", tags=["AEGIS Detection & Defense"])
+
+
+class TelemetryIngestRequest(BaseModel):
+    source_id: str
+    source_service: str
+    target_service: str
+    event_type: str
+    timestamp: Optional[str] = None
+    run_id: Optional[str] = None
+    metrics: Dict[str, Any] = Field(default_factory=dict)
+
+
+class ProposeDefenseRequest(BaseModel):
+    incident_id: Optional[str] = None
+    range_id: Optional[str] = None
+    action: List[int] = Field(..., min_length=8, max_length=8)
+    current_state: Dict[str, Any] = Field(default_factory=dict)
+    require_human_approval: Optional[bool] = None
+    approval_ttl_seconds: int = Field(300, ge=1, le=86400)
+
+
+@router.post("/telemetry")
+def ingest_telemetry(
+    req: TelemetryIngestRequest,
+    db: Session = Depends(get_db),
+    _: AuthenticatedUser = Depends(require_permission("defense:propose")),
+) -> Dict[str, Any]:
+    payload = req.model_dump(exclude_none=True)
+    detections = detection_engine.ingest_and_detect(db, payload)
+    incidents = correlation_engine.correlate(db, detections)
+    return {
+        "detections": [d.model_dump() for d in detections],
+        "incidents": [i.model_dump() for i in incidents],
+    }
+
+
+@router.get("/detections")
+def list_detections(
+    db: Session = Depends(get_db),
+    _: AuthenticatedUser = Depends(require_permission("incidents:view")),
+) -> List[Dict[str, Any]]:
+    rows = db.query(TechniqueDetection).order_by(TechniqueDetection.detected_at.desc()).limit(50).all()
+    return [
+        {
+            "detection_id": str(r.detection_id),
+            "technique_id": r.inferred_technique_id,
+            "detector_id": r.detector_id,
+            "confidence": float(r.confidence),
+            "analyst_status": r.analyst_status,
+            "detected_at": r.detected_at.isoformat() if r.detected_at else None,
+        }
+        for r in rows
+    ]
+
+
+@router.get("/incidents")
+def list_incidents(
+    db: Session = Depends(get_db),
+    _: AuthenticatedUser = Depends(require_permission("incidents:view")),
+) -> List[Dict[str, Any]]:
+    rows = db.query(SecurityIncident).order_by(SecurityIncident.updated_at.desc()).limit(50).all()
+    return [
+        {
+            "incident_id": str(r.incident_id),
+            "correlation_key": r.correlation_key,
+            "source_id": r.source_id,
+            "target_service": r.target_service,
+            "technique_id": r.technique_id,
+            "severity": r.severity,
+            "status": r.status,
+            "detection_count": r.detection_count,
+            "summary": r.summary,
+        }
+        for r in rows
+    ]
+
+
+@router.post("/defense/propose")
+def propose_defense(
+    req: ProposeDefenseRequest,
+    db: Session = Depends(get_db),
+    _: AuthenticatedUser = Depends(require_permission("defense:propose")),
+) -> Dict[str, Any]:
+    try:
+        proposal = DefensiveActionProposal.from_list(req.action)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid action vector: {exc}")
+
+    return defense_state_machine.propose_defense(
+        db=db,
+        proposed_action=proposal,
+        incident_id=req.incident_id,
+        range_id=req.range_id,
+        current_state=req.current_state,
+        require_human_approval=req.require_human_approval,
+        approval_ttl_seconds=req.approval_ttl_seconds,
+    )

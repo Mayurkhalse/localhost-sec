@@ -1,0 +1,66 @@
+"""Unit tests for Domain C schemas, parser, threat assessment, and evaluation suite."""
+
+import pytest
+
+from backend.app.ai_security.config import AISecurityConfig
+from backend.app.ai_security.context_builder import ContextEvidenceRef, ScopedSecurityContext
+from backend.app.ai_security.evaluation import build_contract_eval_provider, run_domain_c_evaluation
+from backend.app.ai_security.exceptions import MalformedModelOutputError
+from backend.app.ai_security.response_parser import parse_model_response
+from backend.app.ai_security.threat_assessment import apply_threat_assessment
+
+
+def test_parse_model_response_rejects_malformed_json():
+    with pytest.raises(MalformedModelOutputError):
+        parse_model_response("not json at all", "inc-1", "gemini", "gemma-3-27b-it", 10.0, {})
+
+    with pytest.raises(MalformedModelOutputError):
+        parse_model_response('{"summary": "missing required fields"}', "inc-1", "gemini", "gemma-3-27b-it", 10.0, {})
+
+
+def test_threat_assessment_preserves_authoritative_aegis_severity():
+    ctx = ScopedSecurityContext(
+        incident_id="inc-1",
+        source_id="rng-1",
+        target_service="app_api",
+        incident_status="OPEN",
+        deterministic_severity="CRITICAL",
+        observed_techniques=["T1190"],
+        evidence_items=[
+            ContextEvidenceRef(
+                evidence_id="ev-1",
+                evidence_type="detection",
+                source="AEGIS",
+                timestamp="2026-12-12T00:00:00+00:00",
+                summary="T1190 exploit",
+            )
+        ],
+        valid_evidence_ids={"ev-1"},
+    )
+    raw = """{
+      "summary": "Low risk",
+      "threat_assessment": {"severity": "LOW", "confidence": 0.9, "reasoning": "Understated"},
+      "attack_analysis": {"techniques": ["T1190"], "attack_stage": "Exploitation", "observed_behaviors": ["probe"]},
+      "evidence": [{"evidence_id": "ev-1", "source": "AEGIS", "observation": "probe", "supports": "T1190"}],
+      "uncertainties": [],
+      "recommended_actions": [],
+      "additional_data_required": []
+    }"""
+    parsed = parse_model_response(raw, "inc-1", "gemini", "gemma-3-27b-it", 12.0, {})
+    assessed = apply_threat_assessment(parsed, ctx, unverified_warnings=0)
+    assert assessed.threat_assessment.severity == "CRITICAL"
+    assert any("overridden by authoritative AEGIS severity" in u for u in assessed.uncertainties)
+    assert 0.05 <= assessed.threat_assessment.calibrated_confidence <= 0.99
+
+
+def test_domain_c_reproducible_evaluation_suite():
+    provider = build_contract_eval_provider()
+    cfg = AISecurityConfig(
+        enabled=True, provider="gemini", model="gemma-3-27b-it", api_key="eval-contract-key", max_retries=0
+    )
+    summary = run_domain_c_evaluation(provider, cfg)
+    assert summary.total_cases == 12
+    assert summary.schema_valid_rate == 1.0
+    assert summary.evidence_validity_rate == 1.0
+    assert summary.ddps_compatibility_rate == 1.0
+    assert summary.unsupported_claim_rate == 0.0

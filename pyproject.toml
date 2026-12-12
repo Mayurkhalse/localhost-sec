@@ -6,6 +6,7 @@ asyncio_default_fixture_loop_scope = "function"
 markers = [
     "integration: marks tests targeting API or DB/Redis integration paths",
     "e2e: marks end-to-end workflow and container/browser validation tests",
+    "live_provider: marks tests requiring real external Gemma/Gemini API credentials or local server",
 ]
 
 [tool.ruff]

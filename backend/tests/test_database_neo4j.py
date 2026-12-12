@@ -228,4 +228,5 @@ def test_api_simulation_lifecycle():
     results = resp_results.json()
     assert results["run_id"] == run_id
     assert results["status"] == "completed"
-    assert results["evaluation"]["legitimate_success_rate"] == 0.985
+    assert results["evaluation"]["legitimate_success_rate"] is None
+    assert "aggregated_metrics" in results

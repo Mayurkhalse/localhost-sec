@@ -29,6 +29,7 @@ BastionX is a Python/FastAPI + React/TypeScript cyber-defence experimentation pl
 | Orchestrator ↔ Docker Workers | HTTP/REST (`http://localhost:8001..8004`) | `PARTIALLY IMPLEMENTED` | Works via `RemoteWorkerEnv` when `use_docker=true`, but React UI hardcodes `use_docker: false`. |
 | Orchestrator ↔ PostgreSQL 16 | SQLAlchemy (`localhost:5433/localhost_db`) | `PARTIALLY IMPLEMENTED` | Falls back silently to `sqlite:///:memory:` if Postgres is unreachable. |
 | Orchestrator ↔ Neo4j 5 | Bolt (`bolt://localhost:7687`, or `7688` locally) | `PARTIALLY IMPLEMENTED` | Falls back silently to an in-memory dict + BFS graph if Neo4j is unreachable. |
+| Orchestrator ↔ Cyber-Range Containers | Docker CLI (`--internal` bridge, non-privileged) | `IMPLEMENTED` | Per-run `CyberRangeOrchestrator` with resource limits, health checks & cleanup |
 | Orchestrator ↔ Gemini/Gemma API | Planned HTTPS | `NOT IMPLEMENTED` | `GemmaReasoningService` never makes external HTTP/SDK calls. |
 
 ---
@@ -54,8 +55,9 @@ BastionX is a Python/FastAPI + React/TypeScript cyber-defence experimentation pl
 | **PostgreSQL ORM, Migrations & Seeder** | 20 ORM models across 5 domains, `migrations.py` (`001_nullable_evaluation_metrics`), initial seed | `backend/db/models.py`, `postgres.py`, `migrations.py`, `seed.py` | `sqlalchemy`, `psycopg2` | `IMPLEMENTED` (Domain A runtime tables verified on PostgreSQL 16; 8 AEGIS/domain tables unused) |
 | **EphemeralGraphManager** | Run-scoped Neo4j hydration, BFS blast radius, `DETACH DELETE` teardown | `backend/db/neo4j_ephemeral.py` | `neo4j` | `PARTIALLY IMPLEMENTED` (`seed.py` node ID mismatch) |
 | **React Dashboard SPA** | 7-tab command deck + docked `TerminalCLI` | `frontend/src/App.tsx`, `frontend/src/components/*` | `React 18`, `Vite`, `Tailwind` | `PARTIALLY IMPLEMENTED` (Overview/PolicyStack live; sub-views static) |
-| **AEGIS Detection/Plugins** | Event normalizer, correlation engine, defense state machine, plugins | *(None in repo)* | — | `NOT IMPLEMENTED` |
-| **Auth / RBAC** | Login, JWT/session, role checks | *(Only `User`/`Role` tables in `models.py`)* | — | `NOT IMPLEMENTED` |
+| **CyberRangeOrchestrator** | Per-run isolated Docker network, container health, resource limits, compensating cleanup | `backend/app/cyber_range/orchestrator.py`, `api/routes_cyber_range.py` | `docker`, `SQLAlchemy`, `broker` | `IMPLEMENTED` |
+| **AEGIS Detection, Correlation & Defense** | Telemetry ingestion (`T1110`/`T1190`/`T1048`), incident correlation, `DefenseStateMachine`, Human Approval API | `backend/app/aegis/*`, `api/routes_aegis.py`, `api/routes_approvals.py` | `DDPS`, `SQLAlchemy`, `broker` | `IMPLEMENTED` (DDPS $\Omega_1$–$\Omega_5$ enforced before approval/execution) |
+| **Auth / RBAC** | PBKDF2-SHA256 hashing, HS256 JWTs, deny-by-default roles (`ADMIN`, `SECURITY_OPERATOR`, `ANALYST`, `VIEWER`) | `backend/app/auth/security.py`, `api/routes_auth.py` | `SQLAlchemy` (`User`, `Role`, `UserRole`) | `IMPLEMENTED` (protected cyber-range, AEGIS & approval routes) |
 
 ---
 

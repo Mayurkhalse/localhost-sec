@@ -77,11 +77,18 @@ async def lifespan(app: FastAPI):
 
     validate_auth_configuration()
 
+    from backend.db.postgres import get_db
+
     try:
 
         init_db()
 
-        seed_database()
+        db_gen = get_db()
+        seed_session = next(db_gen)
+        try:
+            seed_database(seed_session)
+        finally:
+            db_gen.close()
 
     except Exception as e:
 

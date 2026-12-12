@@ -87,7 +87,9 @@ class CyberRangeOrchestrator:
                 return candidate
         return "alpine:3.19"
 
-    def _transition_range(self, db: Session, range_row: CyberRange, target: RangeState, error: Optional[str] = None) -> None:
+    def _transition_range(
+        self, db: Session, range_row: CyberRange, target: RangeState, error: Optional[str] = None
+    ) -> None:
         current = RangeState(range_row.state)
         if current == target:
             return

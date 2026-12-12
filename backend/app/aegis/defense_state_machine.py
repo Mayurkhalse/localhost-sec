@@ -232,12 +232,7 @@ class DefenseStateMachine:
         with self._lock:
             app_uuid = uuid.UUID(approval_id)
             # Use row-level lock on PostgreSQL (FOR UPDATE) to prevent cross-process races
-            approval = (
-                db.query(ActionApproval)
-                .filter_by(approval_id=app_uuid)
-                .with_for_update()
-                .first()
-            )
+            approval = db.query(ActionApproval).filter_by(approval_id=app_uuid).with_for_update().first()
             if not approval:
                 raise KeyError(f"Approval {approval_id} not found")
 
@@ -331,7 +326,11 @@ class DefenseStateMachine:
 
         if exec_rec.incident_id:
             inc = db.query(SecurityIncident).filter_by(incident_id=exec_rec.incident_id).first()
-            if inc and inc.status in (IncidentStatus.OPEN.value, IncidentStatus.INVESTIGATING.value, IncidentStatus.REOPENED.value):
+            if inc and inc.status in (
+                IncidentStatus.OPEN.value,
+                IncidentStatus.INVESTIGATING.value,
+                IncidentStatus.REOPENED.value,
+            ):
                 inc.status = IncidentStatus.CONTAINED.value
                 inc.updated_at = now
 
@@ -363,7 +362,9 @@ class DefenseStateMachine:
 
     def _expire_if_needed(self, db: Session, approval: ActionApproval) -> None:
         if approval.status == ApprovalStatus.PENDING.value and approval.expires_at is not None:
-            exp = approval.expires_at if approval.expires_at.tzinfo else approval.expires_at.replace(tzinfo=timezone.utc)
+            exp = (
+                approval.expires_at if approval.expires_at.tzinfo else approval.expires_at.replace(tzinfo=timezone.utc)
+            )
             if datetime.now(timezone.utc) > exp:
                 approval.status = ApprovalStatus.EXPIRED.value
                 approval.decided_at = datetime.now(timezone.utc)

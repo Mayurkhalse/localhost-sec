@@ -116,9 +116,7 @@ class DetectionEngine:
                 technique_id="T1499",
                 severity="medium",
                 confidence=0.85,
-                predicate=lambda ev: (
-                    ev.event_type == "edge_flood" or float(ev.metrics.get("rps", 0.0)) >= 500.0
-                ),
+                predicate=lambda ev: ev.event_type == "edge_flood" or float(ev.metrics.get("rps", 0.0)) >= 500.0,
                 explanation_fn=lambda ev: f"Endpoint denial-of-service surge targeting {ev.target_service}",
             ),
             DetectionRule(
@@ -127,7 +125,9 @@ class DetectionEngine:
                 severity="medium",
                 confidence=0.88,
                 predicate=lambda ev: ev.event_type in ("lateral_probe", "port_scan"),
-                explanation_fn=lambda ev: f"Internal network service discovery from {ev.source_service} -> {ev.target_service}",
+                explanation_fn=lambda ev: (
+                    f"Internal network service discovery from {ev.source_service} -> {ev.target_service}"
+                ),
             ),
         ]
         self._dedup_cache: Dict[str, str] = {}

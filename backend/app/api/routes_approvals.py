@@ -96,12 +96,7 @@ def get_approval_audit(
         app_uuid = uuid.UUID(approval_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=f"Invalid approval_id: {exc}")
-    rows = (
-        db.query(ApprovalAuditLog)
-        .filter_by(approval_id=app_uuid)
-        .order_by(ApprovalAuditLog.recorded_at.asc())
-        .all()
-    )
+    rows = db.query(ApprovalAuditLog).filter_by(approval_id=app_uuid).order_by(ApprovalAuditLog.recorded_at.asc()).all()
     return [
         {
             "audit_id": str(r.audit_id),

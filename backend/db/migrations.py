@@ -35,11 +35,58 @@ def _migration_001_nullable_eval_metrics(engine: Engine) -> None:
         )
 
 
+def _migration_002_sprint_03_1_tables_and_approvals(engine: Engine) -> None:
+    """
+    Safely extends `action_approvals` on PostgreSQL for human approval lifecycle,
+    expiration, and Cyber-Range/AEGIS foreign keys without dropping existing records.
+    """
+    if engine.dialect.name != "postgresql":
+        return
+
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                ALTER TABLE security_observations ALTER COLUMN run_id DROP NOT NULL;
+                ALTER TABLE technique_detections ALTER COLUMN run_id DROP NOT NULL;
+                ALTER TABLE action_approvals
+                    ALTER COLUMN run_id DROP NOT NULL,
+                    ADD COLUMN IF NOT EXISTS range_id UUID REFERENCES cyber_ranges(range_id) ON DELETE CASCADE,
+                    ADD COLUMN IF NOT EXISTS incident_id UUID REFERENCES security_incidents(incident_id) ON DELETE SET NULL,
+                    ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+                    ADD COLUMN IF NOT EXISTS proposed_action JSON NOT NULL DEFAULT '{}'::json,
+                    ADD COLUMN IF NOT EXISTS decision_reason TEXT,
+                    ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ,
+                    ADD COLUMN IF NOT EXISTS decided_at TIMESTAMPTZ;
+                """
+            )
+        )
+
+
+def _migration_003_nullable_security_violations_run_id(engine: Engine) -> None:
+    """Allow standalone cyber-range/AEGIS SecurityViolation records without a SimulationRun."""
+    if engine.dialect.name != "postgresql":
+        return
+
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE security_violations ALTER COLUMN run_id DROP NOT NULL;"))
+
+
 MIGRATIONS: List[Tuple[str, str, Callable[[Engine], None]]] = [
     (
         "001_nullable_evaluation_metrics",
         "Allow NULL for unavailable metrics in evaluation_results matching ORM",
         _migration_001_nullable_eval_metrics,
+    ),
+    (
+        "002_sprint_03_1_cyber_range_aegis_approvals",
+        "Extend action_approvals for human approval lifecycle, expiration, and Domain B/AEGIS links",
+        _migration_002_sprint_03_1_tables_and_approvals,
+    ),
+    (
+        "003_nullable_security_violations_run_id",
+        "Allow NULL run_id in security_violations for standalone AEGIS/cyber-range proposals",
+        _migration_003_nullable_security_violations_run_id,
     ),
 ]
 

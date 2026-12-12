@@ -10,11 +10,16 @@
 - **Offline / Degraded Fallback:** [fallback.py](../../backend/app/ai_security/fallback.py) provides factual AEGIS/MITRE/DDPS explanations tagged `DETERMINISTIC_FALLBACK` without fabricating AI claims.
 - **Persistence & Evaluation:** [audit.py](../../backend/app/ai_security/audit.py) (`AIReasoningSession`, `AIReasoningResult`, `AIRecommendation`, `AIReasoningFeedback`), [evaluation.py](../../backend/app/ai_security/evaluation.py) (12-case reproducible evaluation suite).
 
-## Live Inference & Local Gemma Configuration (Sprint 04.1)
+## Live Inference, Resilience & Local Gemma Configuration (Sprint 04.1 / 04.2)
 - **Hosted Gemini API (`x-goog-api-key` header, never in URLs):**
-  - `BASTIONX_AI_ENABLED=true`, `BASTIONX_AI_PROVIDER=gemini`, `BASTIONX_AI_MODEL=gemma-3-27b-it`, `BASTIONX_AI_API_KEY=<secret>`
+  - `BASTIONX_AI_ENABLED=true`, `BASTIONX_AI_PROVIDER=gemini`, `BASTIONX_AI_MODEL=gemma-4-26b-a4b-it`, `BASTIONX_AI_API_KEY=<secret>`
 - **Local Gemma via Ollama:**
   - `BASTIONX_AI_ENABLED=true`, `BASTIONX_AI_PROVIDER=gemma_local`, `BASTIONX_AI_MODEL=gemma3:4b`, `BASTIONX_AI_BASE_URL=http://127.0.0.1:11434`, `BASTIONX_AI_LIVE_TEST=1`
-- **Verification:** Run `pytest -m live_provider -v` (reports `BLOCKED` if credentials/server are absent).
+- **Provider Resilience (`gemma_provider.py` + `config.py`):**
+  - **Bounded Retries & Deadlines:** Retries transient `429/500/502/503/504` and network/timeout errors with jittered exponential backoff and `Retry-After` honoring under `BASTIONX_AI_RETRY_DEADLINE_S` (default `45s`); permanent `400/401/403/404` errors fail immediately on attempt 1.
+  - **Timeouts & Concurrency:** Separate `BASTIONX_AI_CONNECT_TIMEOUT_S` (`5s`) and `BASTIONX_AI_TIMEOUT` (`30s`) read timeout, plus `threading.BoundedSemaphore(BASTIONX_AI_MAX_CONCURRENT)` (`4`).
+  - **Circuit Breaker:** `ProviderCircuitBreaker` (`CLOSED` -> `OPEN` -> `HALF_OPEN`) trips after `BASTIONX_AI_CIRCUIT_FAILURE_THRESHOLD` (`3`) consecutive transient failures and short-circuits to `DETERMINISTIC_FALLBACK` (`DEGRADED` health) for `BASTIONX_AI_CIRCUIT_RECOVERY_S` (`30s`) before permitting a recovery probe.
+- **Sprint 04.2 Live Verification Note:**
+  - Upstream diagnostic probes confirmed `gemma-4-26b-a4b-it` experiences intermittent HTTP `503` (*high demand*) and `ReadTimeout` on the hosted Gemini endpoint. `test_live_gemma_provider_inference_when_configured` passed, while `test_live_provider_aegis_to_defense_e2e_and_injection` and `run_live_provider_evaluation()` tripped the circuit breaker on upstream `503` and cleanly served `DETERMINISTIC_FALLBACK` (never mislabeled as `AI_INFERENCE`).
 
 **Diagram:** [../01-architecture/diagrams/domain-c-ai-reasoning.mmd](../01-architecture/diagrams/domain-c-ai-reasoning.mmd)

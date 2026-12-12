@@ -5,12 +5,22 @@ Supports 8-dimensional MultiDiscrete action space and 14-dimensional observation
 """
 
 import os
-from typing import Dict, List, Optional, Tuple
+import random
+from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import torch
 import torch.nn as nn
 import torch.optim as optim
 from torch.distributions import Categorical
+
+
+def set_global_seed(seed: int) -> None:
+    """Sets deterministic seeds for Python random, NumPy, and PyTorch (CPU & CUDA)."""
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
 
 
 class ActorCriticNetwork(nn.Module):
@@ -60,7 +70,11 @@ class PPOAgent:
         value_coef: float = 0.5,
         entropy_coef: float = 0.01,
         device: Optional[str] = "cpu",
+        seed: Optional[int] = None,
     ):
+        if seed is not None:
+            set_global_seed(seed)
+        self.seed = seed
         self.device = device or "cpu"
         self.obs_dim = obs_dim
         self.num_actions = num_actions
@@ -222,8 +236,8 @@ class PPOAgent:
             "mean_entropy": total_entropy / max(1, num_updates),
         }
 
-    def save_checkpoint(self, filepath: str):
-        """Saves policy checkpoint to disk."""
+    def save_checkpoint(self, filepath: str, metadata: Optional[Dict[str, Any]] = None):
+        """Saves policy checkpoint and training metadata to disk."""
         os.makedirs(os.path.dirname(filepath), exist_ok=True)
         torch.save(
             {
@@ -235,7 +249,9 @@ class PPOAgent:
                     "action_levels": self.policy.action_levels,
                     "gamma": self.gamma,
                     "clip_epsilon": self.clip_epsilon,
+                    "seed": self.seed,
                 },
+                "metadata": metadata or {},
             },
             filepath,
         )

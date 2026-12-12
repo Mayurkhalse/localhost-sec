@@ -127,6 +127,8 @@ class GemmaProvider(AIModelProvider):
                 last_exc = ProviderUnavailableError(
                     _redact_secrets(f"Provider error on attempt {attempt + 1}: {exc}", self.config.api_key)
                 )
+                if attempt < self.config.max_retries:
+                    time.sleep(0.5 * (attempt + 1))
 
         if isinstance(last_exc, ProviderTimeoutError):
             raise last_exc
@@ -157,7 +159,8 @@ class GemmaProvider(AIModelProvider):
             if not candidates:
                 raise ValueError("Gemini response contained no candidates")
             parts = candidates[0].get("content", {}).get("parts", [])
-            text = "".join(str(p.get("text", "")) for p in parts)
+            non_thought_parts = [str(p.get("text", "")) for p in parts if not p.get("thought") and p.get("text")]
+            text = "".join(non_thought_parts) if non_thought_parts else "".join(str(p.get("text", "")) for p in parts)
             umeta = data.get("usageMetadata", {})
             usage = {
                 "prompt_tokens": int(umeta.get("promptTokenCount", 0)),

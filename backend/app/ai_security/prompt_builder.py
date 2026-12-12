@@ -65,11 +65,15 @@ def build_reasoning_prompt(context: ScopedSecurityContext) -> Tuple[str, str, Li
     }
 
     user_prompt = (
-        "Analyze the following scoped BastionX security incident. "
-        "Cite only evidence_id values from valid_evidence_ids. "
-        "Recommend only valid Domain A controls (edge_rate_limit_level, connection_limit_level, "
-        "app_quota_level, auth_throttle_level, app_concurrency_level, segmentation_mode, "
-        "egress_limit_level, workload_priority_level) with target_level in {0, 1, 2}.\n\n"
+        "Analyze the following scoped BastionX security incident and return ONLY a JSON object with this exact schema:\n"
+        '{"summary": str, '
+        '"threat_assessment": {"severity": "LOW|MEDIUM|HIGH|CRITICAL", "confidence": float_0_to_1, "reasoning": str}, '
+        '"attack_analysis": {"techniques": [str], "attack_stage": str, "observed_behaviors": [str]}, '
+        '"evidence": [{"evidence_id": str, "source": str, "observation": str, "supports": str}], '
+        '"uncertainties": [str], '
+        '"recommended_actions": [{"action_type": "edge_rate_limit_level|connection_limit_level|app_quota_level|auth_throttle_level|app_concurrency_level|segmentation_mode|egress_limit_level|workload_priority_level", "target_level": 0|1|2, "rationale": str, "expected_effect": str, "risk": "LOW|MEDIUM|HIGH", "requires_approval": bool}], '
+        '"additional_data_required": [str]}\n'
+        "Cite only evidence_id values from valid_evidence_ids and techniques from observed_techniques.\n\n"
         "<UNTRUSTED_TELEMETRY_DATA>\n"
         f"{json.dumps(payload, indent=2)}\n"
         "</UNTRUSTED_TELEMETRY_DATA>"

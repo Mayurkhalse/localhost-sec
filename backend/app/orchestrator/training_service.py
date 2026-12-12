@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from backend.app.environments.remote_worker_adapter import RemoteWorkerEnv
 from backend.app.environments.vector_manager import ParallelEnvironmentManager
+from backend.app.orchestrator.persistence_service import persistence_service
 from backend.app.rl.ppo_agent import PPOAgent
 from backend.app.telemetry.redis_broker import broker
 
@@ -54,8 +55,14 @@ class CentralTrainingService:
     Runs asynchronously in a background thread with guaranteed cleanup.
     """
 
-    def __init__(self, max_worker_retries: int = 2, worker_timeout_seconds: float = 5.0):
+    def __init__(
+        self,
+        max_worker_retries: int = 2,
+        worker_timeout_seconds: float = 5.0,
+        checkpoint_path: Optional[str] = "models/checkpoints/s2_ppo_policy.pt",
+    ):
         self.agent = PPOAgent(obs_dim=14, num_actions=8, action_levels=3)
+        self.checkpoint_path = checkpoint_path
         self.manager: Optional[ParallelEnvironmentManager] = None
         self.remote_workers: Dict[str, RemoteWorkerEnv] = {}
 
@@ -402,9 +409,7 @@ class CentralTrainingService:
                 obs_dict = self._reset_workers()
                 episode_rewards = {env_id: 0.0 for env_id in obs_dict}
                 latest_infos: Dict[str, Dict[str, Any]] = {}
-                ep_attack_steps = 0
-                ep_blocked_steps = 0
-                ep_successful_attacks = 0
+                ep_step_records: List[Dict[str, Any]] = []
 
                 for step in range(1, steps_per_episode + 1):
                     if self._stop_event.is_set():
@@ -440,16 +445,19 @@ class CentralTrainingService:
                     for env_id, r in reward_dict.items():
                         episode_rewards[env_id] += r
 
-                    # Track real attack/containment telemetry for adaptive track
+                    # Record step decision for runtime DB persistence
                     b_info = info_dict.get("env_b_adaptive", {})
-                    b_metrics = b_info.get("metrics", {})
-                    if obs_dict.get("env_b_adaptive") is not None and len(obs_dict["env_b_adaptive"]) >= 12:
-                        if float(obs_dict["env_b_adaptive"][11]) > 0.0:
-                            ep_attack_steps += 1
-                            if b_metrics.get("blast_radius_factor", 0.0) == 0.0:
-                                ep_blocked_steps += 1
-                            else:
-                                ep_successful_attacks += 1
+                    if "env_b_adaptive" in transition_data:
+                        ep_step_records.append(
+                            {
+                                "step": step,
+                                "state_vector": [float(x) for x in transition_data["env_b_adaptive"][0]],
+                                "proposed_action": list(actions_dict.get("env_b_adaptive", [])),
+                                "enforced_policy": b_info.get("enforced_policy", {}),
+                                "reward": float(reward_dict.get("env_b_adaptive", 0.0)),
+                                "is_approved": not bool(b_info.get("rollback_triggered", False)),
+                            }
+                        )
 
                     obs_dict = next_obs_dict
 
@@ -491,6 +499,12 @@ class CentralTrainingService:
                 ppo_stats = self.agent.update(ppo_epochs=2, batch_size=32)
                 ep_duration = time.monotonic() - ep_start
 
+                b_latest_info = latest_infos.get("env_b_adaptive", {})
+                ep_attack_steps = int(b_latest_info.get("attack_attempts", 0))
+                ep_detected_steps = int(b_latest_info.get("detected_attacks", 0))
+                ep_blocked_steps = int(b_latest_info.get("blocked_attacks", 0))
+                ep_successful_attacks = int(b_latest_info.get("successful_attacks", 0))
+
                 worker_summaries = {env_id: inf.get("metrics", {}) for env_id, inf in latest_infos.items()}
                 metric_entry = {
                     "experiment_id": experiment_id,
@@ -501,7 +515,7 @@ class CentralTrainingService:
                     "rewards": episode_rewards,
                     "worker_metrics": worker_summaries,
                     "attack_attempts": ep_attack_steps,
-                    "detected_attacks": ep_attack_steps,
+                    "detected_attacks": ep_detected_steps,
                     "blocked_attacks": ep_blocked_steps,
                     "successful_attacks": ep_successful_attacks,
                     "ppo_loss": ppo_stats.get("policy_loss", 0.0),
@@ -511,8 +525,17 @@ class CentralTrainingService:
                 self.metrics_history.append(metric_entry)
                 self.experiments[experiment_id]["episodes"].append(metric_entry)
 
-                ckpt_path = "models/checkpoints/m1_ppo_policy.pt"
-                self.agent.save_checkpoint(ckpt_path)
+                scenario_name = self.experiments[experiment_id].get("scenario_name", "black_sky")
+                persistence_service.persist_episode_records(
+                    experiment_id=experiment_id,
+                    environment_id="env_b_adaptive",
+                    scenario_name=scenario_name,
+                    step_records=ep_step_records,
+                    final_metrics=worker_summaries.get("env_b_adaptive", {}),
+                )
+
+                if self.checkpoint_path:
+                    self.agent.save_checkpoint(self.checkpoint_path)
 
                 broker.publish_event(
                     "rl.training_metrics",

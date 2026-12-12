@@ -93,7 +93,7 @@ jobs:
           python -c "import pathlib, re; root=pathlib.Path('system-docs'); broken=[]; [broken.append((str(md), m.group(1))) for md in root.rglob('*.md') for m in re.finditer(r'\[[^\]]+\]\(([^)#]+)(?:#[^)]*)?\)', (lambda b: b.decode('utf-16') if b.startswith((b'\xff\xfe', b'\xfe\xff')) else b.decode('utf-8', errors='replace'))(md.read_bytes())) if not m.group(1).startswith(('http://','https://','mailto:','file://')) and not (md.parent / m.group(1).strip()).resolve().exists()]; mmds=list(root.rglob('*.mmd')); bad=[str(f) for f in mmds if not f.read_text(encoding='utf-8').lstrip().startswith(('flowchart ','graph ','sequenceDiagram','stateDiagram'))]; assert not broken and not bad, f'broken={broken} bad_mmd={bad}'; print(f'OK: {len(mmds)} diagrams, 0 broken links')"
 
       - name: Run backend tests with coverage
-        run: python -m pytest backend/tests/ -v --cov --cov-report=xml --cov-report=term-missing
+        run: python -m pytest backend/tests/ -m "not integration" -v --cov --cov-report=xml --cov-report=term-missing
 
       - name: Upload backend coverage artifact
         if: always()
@@ -183,9 +183,10 @@ jobs:
           pip install --index-url https://download.pytorch.org/whl/cpu torch
           pip install -r backend/requirements.txt -r backend/requirements-dev.txt
 
-      - name: Run integration test subset
+      - name: Run integration test subset (PostgreSQL 16 + API + Lifecycle)
         run: |
-          python -m pytest backend/tests/test_api_endpoints.py \
+          python -m pytest backend/tests/test_postgres_persistence.py \
+                 backend/tests/test_api_endpoints.py \
                  backend/tests/test_database_neo4j.py \
                  backend/tests/test_simulation_lifecycle.py -v
 

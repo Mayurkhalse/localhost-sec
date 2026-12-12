@@ -1,6 +1,14 @@
-flowchart LR
-    Metrics["routes_metrics.py / run_m1_demo.py"] --> Service["GemmaReasoningService (backend/app/gemma/service.py)"]
-    EnvKeys[".env: LOCALHOST_KEY1..4 (Loaded, Unused)"] -.->|"NOT WIRED"| Service
-    Service --> Synth["_synthesize_analysis() (Hardcoded if/elif Templates)"]
-    Synth --> Report["GemmaAnalysisReport (Pydantic JSON)"]
-    Service -.->|"PLANNED: Live Gemini/Gemma API Call"| GeminiAPI["External Gemini API (NOT IMPLEMENTED)"]
+flowchart TD
+    AEGIS["AEGIS Incident & Detections"] --> Ctx["SecurityContextBuilder (Scoped, Scrubbed)"]
+    Ctx --> Prompt["PromptBuilder (<UNTRUSTED_TELEMETRY_DATA> + Injection Scan)"]
+    Prompt -->|"Online"| Gemma["GemmaProvider (Gemini / Ollama / OpenAI-Compat)"]
+    Prompt -->|"Offline / Timeout / Disabled"| Fallback["Deterministic Fallback (DETERMINISTIC_FALLBACK)"]
+    Gemma --> Parse["ResponseParser (Strict Pydantic)"]
+    Parse --> EvVal["EvidenceValidator (Ground Truth ID Check)"]
+    EvVal --> Threat["ThreatAssessment & Calibrated Confidence"]
+    Threat --> Persist["PostgreSQL (AIReasoningSession / Result / Recommendation)"]
+    Fallback --> Persist
+    Persist --> Rec["DefenseRecommender -> DefenseStateMachine"]
+    Rec --> DDPS["DDPS Ω1-Ω5 Validation"]
+    DDPS --> Approval["Human Approval Workflow"]
+    Approval --> Exec["Verified Defense Execution"]

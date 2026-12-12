@@ -30,7 +30,7 @@ BastionX is a Python/FastAPI + React/TypeScript cyber-defence experimentation pl
 | Orchestrator ↔ PostgreSQL 16 | SQLAlchemy (`localhost:5433/localhost_db`) | `PARTIALLY IMPLEMENTED` | Falls back silently to `sqlite:///:memory:` if Postgres is unreachable. |
 | Orchestrator ↔ Neo4j 5 | Bolt (`bolt://localhost:7687`, or `7688` locally) | `PARTIALLY IMPLEMENTED` | Falls back silently to an in-memory dict + BFS graph if Neo4j is unreachable. |
 | Orchestrator ↔ Cyber-Range Containers | Docker CLI (`--internal` bridge, non-privileged) | `IMPLEMENTED` | Per-run `CyberRangeOrchestrator` with resource limits, health checks & cleanup |
-| Orchestrator ↔ Gemini/Gemma API | Planned HTTPS | `NOT IMPLEMENTED` | `GemmaReasoningService` never makes external HTTP/SDK calls. |
+| Orchestrator ↔ Gemini/Gemma API | HTTPS (`GemmaProvider`: Gemini / Ollama / OpenAI-compat) | `IMPLEMENTED` *(Offline fallback when credentials unset)* | Bounded retries/timeouts, secret redaction, evidence grounding & injection fencing. |
 
 ---
 
@@ -50,7 +50,7 @@ BastionX is a Python/FastAPI + React/TypeScript cyber-defence experimentation pl
 | **RedisTelemetryBroker** | Redis Pub/Sub + per-client bounded `asyncio.Queue` (`drop_oldest` overflow) | `backend/app/telemetry/redis_broker.py` | `redis`, `redis.asyncio` | `IMPLEMENTED` |
 | **WebSocket Handler** | Streams per-client queue frames to `/ws/v1/experiments/{id}` | `backend/app/api/websocket_handler.py` | `broker`, `ConnectionManager` | `IMPLEMENTED` |
 | **Worker Server & Adapter** | Containerized FastAPI wrapper around `NetworkDefenseEnv` + `RemoteWorkerEnv` | `backend/app/worker_server.py`, `remote_worker_adapter.py`, `docker_manager.py` | `FastAPI`, `httpx`, `docker compose` | `PARTIALLY IMPLEMENTED` (synthetic math only) |
-| **GemmaReasoningService** | Incident & policy explanation report generator | `backend/app/gemma/service.py` | `pydantic`, `dotenv` | `PARTIALLY IMPLEMENTED` (template mock only; no LLM call) |
+| **AISecurityService (Domain C)** | Scoped context, prompt-injection defense, Gemma provider, evidence validator, DDPS-gated recommendations, PostgreSQL audit & fallback | `backend/app/ai_security/*`, `api/routes_ai.py` | `GemmaProvider`, `DefenseStateMachine`, `SQLAlchemy` | `IMPLEMENTED` *(Live external inference gated by provider key)* |
 | **MITRE STIX Importer** | Parses `enterprise-attack.json` + `aegis-mapping.json` into Postgres | `backend/mitre/importer.py`, `backend/app/api/routes_mitre.py` | `SQLAlchemy` | `IMPLEMENTED` (no frontend consumer) |
 | **PostgreSQL ORM, Migrations & Seeder** | 20 ORM models across 5 domains, `migrations.py` (`001_nullable_evaluation_metrics`), initial seed | `backend/db/models.py`, `postgres.py`, `migrations.py`, `seed.py` | `sqlalchemy`, `psycopg2` | `IMPLEMENTED` (Domain A runtime tables verified on PostgreSQL 16; 8 AEGIS/domain tables unused) |
 | **EphemeralGraphManager** | Run-scoped Neo4j hydration, BFS blast radius, `DETACH DELETE` teardown | `backend/db/neo4j_ephemeral.py` | `neo4j` | `PARTIALLY IMPLEMENTED` (`seed.py` node ID mismatch) |

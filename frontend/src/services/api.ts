@@ -230,3 +230,55 @@ export async function rejectDefenseAction(approvalId: string, reason: string = '
   return res.json();
 }
 
+// ============================================================================
+// Sprint 04: Domain C AI Security Reasoning
+// ============================================================================
+
+export async function fetchAIProviderHealth() {
+  const res = await fetch(`${API_BASE}/ai/provider/health`, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Failed to fetch AI provider health');
+  return res.json();
+}
+
+export async function requestAIReasoning(incidentId: string) {
+  const res = await fetch(`${API_BASE}/ai/reason`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ incident_id: incidentId }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to run AI reasoning' }));
+    throw new Error(err.detail || 'Failed to run AI reasoning');
+  }
+  return res.json();
+}
+
+export async function fetchIncidentAIAnalyses(incidentId: string) {
+  const res = await fetch(`${API_BASE}/ai/incidents/${incidentId}/analysis`, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Failed to fetch incident AI analyses');
+  return res.json();
+}
+
+export async function submitAIRecommendation(incidentId: string, recommendationId: string) {
+  const res = await fetch(`${API_BASE}/ai/incidents/${incidentId}/recommendations`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ recommendation_id: recommendationId }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to submit recommendation' }));
+    throw new Error(err.detail || 'Failed to submit recommendation');
+  }
+  return res.json();
+}
+
+export async function submitAIFeedback(reasoningId: string, helpful: boolean, accurate: boolean, notes?: string) {
+  const res = await fetch(`${API_BASE}/ai/feedback`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ reasoning_id: reasoningId, helpful, accurate, notes }),
+  });
+  if (!res.ok) throw new Error('Failed to submit feedback');
+  return res.json();
+}
+

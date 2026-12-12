@@ -376,3 +376,33 @@ jobs:
         continue-on-error: true
         working-directory: frontend
         run: npm audit --audit-level=high
+
+  live-ai-provider:
+    name: Optional Live AI Provider Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+      - name: Install backend dependencies (CPU torch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu torch
+          pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+      - name: Run live-provider verification when secret is configured
+        env:
+          BASTIONX_AI_ENABLED: "true"
+          BASTIONX_AI_PROVIDER: "gemini"
+          BASTIONX_AI_MODEL: "gemma-3-27b-it"
+          BASTIONX_AI_API_KEY: ${{ secrets.BASTIONX_AI_API_KEY }}
+        run: |
+          if [ -z "$BASTIONX_AI_API_KEY" ]; then
+            echo "BLOCKED: BASTIONX_AI_API_KEY secret not configured; skipping live provider check"
+            exit 0
+          fi
+          python -m pytest -m live_provider -v

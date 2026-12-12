@@ -10,8 +10,8 @@ import httpx
 from backend.app.orchestrator.training_service import CentralTrainingService, TrainingState
 
 
-def test_training_successful_completion_resets_state():
-    svc = CentralTrainingService()
+def test_training_successful_completion_resets_state(tmp_path):
+    svc = CentralTrainingService(checkpoint_path=str(tmp_path / "test_ppo.pt"))
     res = svc.start_training(
         experiment_id="exp-unit-ok",
         scenario_name="black_sky",

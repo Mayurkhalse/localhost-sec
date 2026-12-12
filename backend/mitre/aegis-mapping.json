@@ -78,5 +78,21 @@
     "defense_modules": ["resource_monitor"],
     "simulation_mode": "safe_local",
     "implementation_status": "planned"
+  },
+  "T1190": {
+    "priority_tier": "P0",
+    "scenario_id": "held_out_evaluation",
+    "detector_id": "waf_exploit_probe",
+    "defense_modules": ["traffic_shield", "rate_limiter"],
+    "simulation_mode": "safe_local",
+    "implementation_status": "scenario_implemented"
+  },
+  "T1048": {
+    "priority_tier": "P1",
+    "scenario_id": "held_out_evaluation",
+    "detector_id": "egress_volume_anomaly",
+    "defense_modules": ["network_segmentation", "egress_governor"],
+    "simulation_mode": "safe_local",
+    "implementation_status": "scenario_implemented"
   }
 }

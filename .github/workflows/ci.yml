@@ -39,14 +39,24 @@ jobs:
             backend/app/orchestrator/training_service.py \
             backend/app/orchestrator/metrics_service.py \
             backend/app/orchestrator/simulation_lifecycle.py \
+            backend/app/orchestrator/persistence_service.py \
+            backend/app/ddps/policy_stack.py \
+            backend/app/environments/network_defense_env.py \
+            backend/app/scenarios/incident_engine.py \
+            backend/app/rl/ppo_agent.py \
             backend/app/api/routes_metrics.py \
             backend/app/api/routes_simulations.py \
             backend/tests/test_redis_websocket.py \
             backend/tests/test_training_service.py \
             backend/tests/test_metrics_service.py \
-            backend/tests/test_simulation_lifecycle.py
+            backend/tests/test_simulation_lifecycle.py \
+            backend/tests/test_domain_a_env.py \
+            backend/tests/test_scenarios_t1190_t1048.py \
+            backend/tests/test_ddps_invariants_rollback.py \
+            backend/tests/test_ppo_agent.py \
+            backend/tests/test_persistence_e2e.py
 
-      - name: Ruff format check (Sprint 01 modules)
+      - name: Ruff format check (Sprint 01 & 02 modules)
         run: |
           ruff format --check \
             backend/app/telemetry/redis_broker.py \
@@ -54,6 +64,11 @@ jobs:
             backend/app/orchestrator/training_service.py \
             backend/app/orchestrator/metrics_service.py \
             backend/app/orchestrator/simulation_lifecycle.py \
+            backend/app/orchestrator/persistence_service.py \
+            backend/app/ddps/policy_stack.py \
+            backend/app/environments/network_defense_env.py \
+            backend/app/scenarios/incident_engine.py \
+            backend/app/rl/ppo_agent.py \
             backend/app/api/routes_metrics.py \
             backend/app/api/routes_simulations.py
 
@@ -65,8 +80,17 @@ jobs:
             backend/app/orchestrator/training_service.py \
             backend/app/orchestrator/metrics_service.py \
             backend/app/orchestrator/simulation_lifecycle.py \
+            backend/app/orchestrator/persistence_service.py \
+            backend/app/ddps/policy_stack.py \
+            backend/app/environments/network_defense_env.py \
+            backend/app/scenarios/incident_engine.py \
+            backend/app/rl/ppo_agent.py \
             backend/app/api/routes_metrics.py \
             backend/app/api/routes_simulations.py
+
+      - name: Validate architecture docs and Mermaid diagrams
+        run: |
+          python -c "import pathlib, re; root=pathlib.Path('system-docs'); broken=[]; [broken.append((str(md), m.group(1))) for md in root.rglob('*.md') for m in re.finditer(r'\[[^\]]+\]\(([^)#]+)(?:#[^)]*)?\)', (lambda b: b.decode('utf-16') if b.startswith((b'\xff\xfe', b'\xfe\xff')) else b.decode('utf-8', errors='replace'))(md.read_bytes())) if not m.group(1).startswith(('http://','https://','mailto:','file://')) and not (md.parent / m.group(1).strip()).resolve().exists()]; mmds=list(root.rglob('*.mmd')); bad=[str(f) for f in mmds if not f.read_text(encoding='utf-8').lstrip().startswith(('flowchart ','graph ','sequenceDiagram','stateDiagram'))]; assert not broken and not bad, f'broken={broken} bad_mmd={bad}'; print(f'OK: {len(mmds)} diagrams, 0 broken links')"
 
       - name: Run backend tests with coverage
         run: python -m pytest backend/tests/ -v --cov --cov-report=xml --cov-report=term-missing

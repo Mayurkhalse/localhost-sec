@@ -3,7 +3,7 @@ ifeq ($(OS),)
   PYTHON := .venv/bin/python
 endif
 
-.PHONY: install test test-backend test-frontend test-domain-a test-rl test-ddps test-architecture lint typecheck coverage ci
+.PHONY: install test test-unit test-integration test-e2e test-security test-all test-backend test-frontend test-domain-a test-rl test-ddps test-architecture lint typecheck coverage ci
 
 install:
 	$(PYTHON) -m pip install -r backend/requirements.txt -r backend/requirements-dev.txt
@@ -11,6 +11,23 @@ install:
 
 test-backend:
 	$(PYTHON) -m pytest backend/tests/ -v
+
+test-unit:
+	$(PYTHON) -m pytest backend/tests/ -m "not integration and not e2e" -v
+	cd frontend && npm run test:unit
+
+test-integration:
+	$(PYTHON) -m pytest backend/tests/test_postgres_persistence.py backend/tests/test_api_endpoints.py backend/tests/test_database_neo4j.py backend/tests/test_simulation_lifecycle.py -v
+
+test-e2e:
+	$(PYTHON) -m pytest backend/tests/e2e/ -v
+	cd frontend && npm run test:e2e
+
+test-security:
+	$(PYTHON) -m pytest backend/tests/test_ddps_invariants_rollback.py backend/tests/e2e/test_defense_enforcement.py backend/tests/e2e/test_container_orchestration.py backend/tests/e2e/test_auth_rbac_security.py -v
+	$(PYTHON) -m bandit -r backend/app backend/db -ll
+
+test-all: test-unit test-integration test-e2e test-security test-architecture
 
 test-frontend:
 	cd frontend && npm test

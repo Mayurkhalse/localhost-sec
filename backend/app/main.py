@@ -6,8 +6,6 @@ Compliant with Section 10 of Master Execution Specification & Hybrid Database Ar
 
 """
 
-
-
 import os
 
 import sys
@@ -23,11 +21,9 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 
-
 # Ensure root in sys.path
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
-
 
 
 from backend.app.api.routes_environments import router as router_environments
@@ -54,6 +50,8 @@ from backend.app.api.routes_aegis import router as router_aegis
 
 from backend.app.api.routes_approvals import router as router_approvals
 
+from backend.app.api.routes_ai import router as router_ai
+
 from backend.app.environments.docker_manager import docker_manager
 
 from backend.app.orchestrator.training_service import trainer_service
@@ -64,13 +62,8 @@ from backend.db.postgres import init_db
 from backend.db.seed import seed_database
 
 
-
-
-
 @asynccontextmanager
-
 async def lifespan(app: FastAPI):
-
     """Initialises persistent schema, validates auth config, and seeds environments & MITRE techniques."""
 
     from backend.app.auth.security import validate_auth_configuration
@@ -80,7 +73,6 @@ async def lifespan(app: FastAPI):
     from backend.db.postgres import get_db
 
     try:
-
         init_db()
 
         db_gen = get_db()
@@ -91,7 +83,6 @@ async def lifespan(app: FastAPI):
             db_gen.close()
 
     except Exception as e:
-
         print(f"[Warning] Database initialization or seeding deferred: {e}")
 
     await broker.initialize_async()
@@ -101,39 +92,23 @@ async def lifespan(app: FastAPI):
         await broker.shutdown_async()
 
 
-
-
-
 app = FastAPI(
-
     title="localhost (BASTION X) — Orchestrator API",
-
     description="Adaptive Multi-Layer Network Defence Simulator Orchestration Core",
-
     version="1.0.0",
-
-    lifespan=lifespan
-
+    lifespan=lifespan,
 )
-
 
 
 # CORS configuration for frontend
 
 app.add_middleware(
-
     CORSMiddleware,
-
     allow_origins=["*"],
-
     allow_credentials=True,
-
     allow_methods=["*"],
-
     allow_headers=["*"],
-
 )
-
 
 
 # Include API Routers
@@ -162,6 +137,7 @@ app.include_router(router_aegis)
 
 app.include_router(router_approvals)
 
+app.include_router(router_ai)
 
 
 frontend_dist_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "dist"))
@@ -169,82 +145,52 @@ frontend_dist_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."
 frontend_assets_dir = os.path.join(frontend_dist_dir, "assets")
 
 if os.path.exists(frontend_assets_dir):
-
     app.mount("/assets", StaticFiles(directory=frontend_assets_dir), name="assets")
 
 
-
-
-
 @app.get("/")
-
 @app.get("/health")
-
 @app.get("/api/v1/health")
-
 def root(request: Request):
 
     accept = request.headers.get("accept", "")
 
     if "text/html" in accept and "application/json" not in accept and request.url.path == "/":
-
         dist_index = os.path.join(frontend_dist_dir, "index.html")
 
         if os.path.exists(dist_index):
-
             with open(dist_index, "r", encoding="utf-8") as f:
-
                 return HTMLResponse(content=f.read())
 
     return {
-
         "project": "localhost (BASTION X)",
-
         "subtitle": "Adaptive Multi-Layer Network Defence Simulator",
-
         "status": "online",
-
         "trainer_status": trainer_service.get_status(),
         "telemetry_broker": broker.get_status(),
-
         "docker_workers": docker_manager.get_worker_urls(),
-
         "documentation": "/docs",
-
         "live_dashboard": "/dashboard",
-
         "mitre_catalog": "/api/mitre/techniques",
-
         "simulations": "/api/simulations",
-
-        "policy_metadata": "/api/v1/policy/metadata"
-
+        "policy_metadata": "/api/v1/policy/metadata",
     }
 
 
-
-
-
 @app.get("/dashboard", response_class=HTMLResponse)
-
 def embedded_dashboard():
-
     """Renders the presentation-ready BASTION X Command Deck."""
 
     dist_index = os.path.join(frontend_dist_dir, "index.html")
 
     if os.path.exists(dist_index):
-
         with open(dist_index, "r", encoding="utf-8") as f:
-
             return f.read()
 
     frontend_index = os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "index.html")
 
     if os.path.exists(frontend_index):
-
         with open(frontend_index, "r", encoding="utf-8") as f:
-
             return f.read()
 
     return """
@@ -474,12 +420,7 @@ def embedded_dashboard():
     """
 
 
-
-
-
 if __name__ == "__main__":
-
     import uvicorn
 
     uvicorn.run("backend.app.main:app", host="0.0.0.0", port=8000, reload=True)
-

@@ -10,7 +10,7 @@ Encapsulates all 18 PostgreSQL tables across 5 domains:
 
 import uuid
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from sqlalchemy import (
     Column,
     String,
@@ -32,6 +32,7 @@ from backend.db.postgres import Base
 # ============================================================================
 # DOMAIN 1: IDENTITY & VIRTUAL ENVIRONMENTS
 # ============================================================================
+
 
 class User(Base):
     __tablename__ = "users"
@@ -77,6 +78,7 @@ class Environment(Base):
 # ============================================================================
 # DOMAIN 2: MITRE ATT&CK CATALOG & AEGIS MAPPINGS
 # ============================================================================
+
 
 class MitreCatalogVersion(Base):
     __tablename__ = "mitre_catalog_versions"
@@ -126,6 +128,7 @@ class MitreMapping(Base):
 # ============================================================================
 # DOMAIN 3: SIMULATIONS, OBSERVATIONS & DETECTIONS
 # ============================================================================
+
 
 class AttackScenario(Base):
     __tablename__ = "attack_scenarios"
@@ -206,6 +209,7 @@ class TechniqueDetection(Base):
 # DOMAIN 4: PPO REINFORCEMENT LEARNING, DDPS & DEFENSE ORCHESTRATION
 # ============================================================================
 
+
 class TrainingRun(Base):
     __tablename__ = "training_runs"
 
@@ -240,10 +244,18 @@ class ActionApproval(Base):
     __tablename__ = "action_approvals"
 
     approval_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    run_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, ForeignKey("simulation_runs.run_id", ondelete="CASCADE"), nullable=True)
-    range_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, ForeignKey("cyber_ranges.range_id", ondelete="CASCADE"), nullable=True)
-    incident_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, ForeignKey("security_incidents.incident_id", ondelete="SET NULL"), nullable=True)
-    rl_action_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, ForeignKey("rl_actions.rl_action_id", ondelete="CASCADE"), nullable=True)
+    run_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("simulation_runs.run_id", ondelete="CASCADE"), nullable=True
+    )
+    range_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("cyber_ranges.range_id", ondelete="CASCADE"), nullable=True
+    )
+    incident_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("security_incidents.incident_id", ondelete="SET NULL"), nullable=True
+    )
+    rl_action_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("rl_actions.rl_action_id", ondelete="CASCADE"), nullable=True
+    )
     correlation_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     schema_valid: Mapped[bool] = mapped_column(Boolean, nullable=False)
     parameter_bounds_valid: Mapped[bool] = mapped_column(Boolean, nullable=False)
@@ -309,6 +321,7 @@ class DefencePolicy(Base):
 # DOMAIN 5: GEMMA 4 ANALYSIS & STATIC VS. ADAPTIVE EVALUATION
 # ============================================================================
 
+
 class GemmaReport(Base):
     __tablename__ = "gemma_reports"
 
@@ -350,6 +363,7 @@ class EvaluationResult(Base):
 # DOMAIN 6: SPRINT 03.1 CYBER-RANGE ORCHESTRATION, AEGIS & HUMAN APPROVALS
 # ============================================================================
 
+
 class CyberRange(Base):
     __tablename__ = "cyber_ranges"
 
@@ -370,7 +384,9 @@ class CyberRangeContainer(Base):
     __tablename__ = "cyber_range_containers"
 
     container_record_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    range_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("cyber_ranges.range_id", ondelete="CASCADE"), nullable=False)
+    range_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("cyber_ranges.range_id", ondelete="CASCADE"), nullable=False
+    )
     container_name: Mapped[str] = mapped_column(String(128), nullable=False)
     docker_container_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     service_role: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -403,8 +419,12 @@ class IncidentDetectionLink(Base):
     __tablename__ = "incident_detection_links"
 
     link_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    incident_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("security_incidents.incident_id", ondelete="CASCADE"), nullable=False)
-    detection_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("technique_detections.detection_id", ondelete="CASCADE"), nullable=False)
+    incident_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("security_incidents.incident_id", ondelete="CASCADE"), nullable=False
+    )
+    detection_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("technique_detections.detection_id", ondelete="CASCADE"), nullable=False
+    )
     linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 
 
@@ -413,9 +433,15 @@ class DefenseExecutionRecord(Base):
 
     execution_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     correlation_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
-    incident_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, ForeignKey("security_incidents.incident_id", ondelete="SET NULL"), nullable=True)
-    approval_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, ForeignKey("action_approvals.approval_id", ondelete="SET NULL"), nullable=True)
-    range_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, ForeignKey("cyber_ranges.range_id", ondelete="SET NULL"), nullable=True)
+    incident_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("security_incidents.incident_id", ondelete="SET NULL"), nullable=True
+    )
+    approval_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("action_approvals.approval_id", ondelete="SET NULL"), nullable=True
+    )
+    range_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("cyber_ranges.range_id", ondelete="SET NULL"), nullable=True
+    )
     state: Mapped[str] = mapped_column(String(32), nullable=False)
     proposed_action: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     ddps_approved: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
@@ -428,13 +454,97 @@ class ApprovalAuditLog(Base):
     __tablename__ = "approval_audit_logs"
 
     audit_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    approval_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("action_approvals.approval_id", ondelete="CASCADE"), nullable=False)
+    approval_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("action_approvals.approval_id", ondelete="CASCADE"), nullable=False
+    )
     actor_user_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, ForeignKey("users.user_id"), nullable=True)
     actor_username: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     from_status: Mapped[str] = mapped_column(String(32), nullable=False)
     to_status: Mapped[str] = mapped_column(String(32), nullable=False)
     reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+# ============================================================================
+# DOMAIN 7: SPRINT 04 DOMAIN C AI SECURITY REASONING & AUDIT
+# ============================================================================
+
+
+class AIReasoningSession(Base):
+    __tablename__ = "ai_reasoning_sessions"
+
+    reasoning_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    incident_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("security_incidents.incident_id", ondelete="CASCADE"), nullable=False
+    )
+    requested_by: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, ForeignKey("users.user_id"), nullable=True)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    model_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(32), default="s4-v1", nullable=False)
+    origin: Mapped[str] = mapped_column(String(32), nullable=False)
+    operating_state: Mapped[str] = mapped_column(String(32), nullable=False)
+    validation_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    context_evidence_ids: Mapped[List[str]] = mapped_column(JSON, default=list, nullable=False)
+    latency_ms: Mapped[Optional[float]] = mapped_column(Numeric(10, 2), nullable=True)
+    token_usage: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class AIReasoningResult(Base):
+    __tablename__ = "ai_reasoning_results"
+
+    result_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    reasoning_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("ai_reasoning_sessions.reasoning_id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    incident_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("security_incidents.incident_id", ondelete="CASCADE"), nullable=False
+    )
+    severity: Mapped[str] = mapped_column(String(16), nullable=False)
+    confidence: Mapped[float] = mapped_column(Numeric(5, 4), nullable=False)
+    calibrated_confidence: Mapped[float] = mapped_column(Numeric(5, 4), nullable=False)
+    structured_output: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class AIRecommendation(Base):
+    __tablename__ = "ai_recommendations"
+
+    recommendation_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    reasoning_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("ai_reasoning_sessions.reasoning_id", ondelete="CASCADE"), nullable=False
+    )
+    incident_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("security_incidents.incident_id", ondelete="CASCADE"), nullable=False
+    )
+    action_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    target_level: Mapped[int] = mapped_column(Integer, nullable=False)
+    risk: Mapped[str] = mapped_column(String(16), nullable=False)
+    rationale: Mapped[str] = mapped_column(Text, nullable=False)
+    requires_approval: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    approval_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("action_approvals.approval_id", ondelete="SET NULL"), nullable=True
+    )
+    execution_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("defense_executions.execution_id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(32), default="PROPOSED", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class AIReasoningFeedback(Base):
+    __tablename__ = "ai_reasoning_feedback"
+
+    feedback_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    reasoning_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("ai_reasoning_sessions.reasoning_id", ondelete="CASCADE"), nullable=False
+    )
+    submitted_by: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, ForeignKey("users.user_id"), nullable=True)
+    helpful: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    accurate: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 
 
 # ============================================================================

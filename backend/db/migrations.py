@@ -72,6 +72,20 @@ def _migration_003_nullable_security_violations_run_id(engine: Engine) -> None:
         conn.execute(text("ALTER TABLE security_violations ALTER COLUMN run_id DROP NOT NULL;"))
 
 
+def _migration_004_sprint_04_ai_reasoning_tables(engine: Engine) -> None:
+    """
+    Ensures Sprint 04 AI Reasoning tables exist (created via Base.metadata.create_all)
+    and adds an index on ai_reasoning_sessions(incident_id).
+    """
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS idx_ai_reasoning_incident "
+                "ON ai_reasoning_sessions (incident_id, created_at)"
+            )
+        )
+
+
 MIGRATIONS: List[Tuple[str, str, Callable[[Engine], None]]] = [
     (
         "001_nullable_evaluation_metrics",
@@ -87,6 +101,11 @@ MIGRATIONS: List[Tuple[str, str, Callable[[Engine], None]]] = [
         "003_nullable_security_violations_run_id",
         "Allow NULL run_id in security_violations for standalone AEGIS/cyber-range proposals",
         _migration_003_nullable_security_violations_run_id,
+    ),
+    (
+        "004_sprint_04_ai_reasoning_tables",
+        "Add Sprint 04 AI reasoning audit indexes",
+        _migration_004_sprint_04_ai_reasoning_tables,
     ),
 ]
 
@@ -118,10 +137,7 @@ def run_migrations(target_engine: Engine) -> List[str]:
         fn(target_engine)
         with target_engine.begin() as conn:
             conn.execute(
-                text(
-                    "INSERT INTO schema_migrations (version, description, applied_at) "
-                    "VALUES (:v, :d, :ts)"
-                ),
+                text("INSERT INTO schema_migrations (version, description, applied_at) VALUES (:v, :d, :ts)"),
                 {
                     "v": version,
                     "d": description,

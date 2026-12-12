@@ -1,0 +1,24 @@
+flowchart TD
+    subgraph HOST ["Host Workstation (.venv + Node)"]
+        FastAPI["backend.app.main (:8000) [FastAPI + frontend/dist]"]
+        Proxy["frontend/server.js (:3000, Optional Proxy)"]
+        Proxy --> FastAPI
+    end
+
+    subgraph COMPOSE ["docker-compose.yml (localhost-net)"]
+        PG[("localhost-postgres (:5433)")]
+        N4J[("localhost-neo4j (:7474/7687)")]
+        RED[("localhost-redis (:6380)")]
+        WA["localhost-worker-a (:8001) [Baseline]"]
+        WB["localhost-worker-b (:8002) [Adaptive]"]
+        WC["localhost-worker-c (:8003) [Hardened]"]
+        WD["localhost-worker-d (:8004) [Experimental]"]
+    end
+
+    FastAPI --> PG & N4J & RED
+    FastAPI -->|"use_docker=true"| WA & WB & WC & WD
+
+    subgraph PLANNED_INFRA ["PLANNED Future Deployment"]
+        RealRange["Real Container Microservices + eBPF Probes"]
+    end
+    COMPOSE -.->|"PLANNED"| RealRange

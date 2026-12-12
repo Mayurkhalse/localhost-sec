@@ -1,0 +1,11 @@
+flowchart TD
+    Attack["ScenarioEngine (black_sky / held_out_evaluation: T1190, T1048)"] --> Obs["14-Dim Observation Vector S_t"]
+    Obs --> PPO["PPOAgent.select_action(S_t)"]
+    PPO --> Norm["DefensiveActionProposal.from_list(A_t in {0,1,2}^8)"]
+    Norm --> DDPS["DDPS.validate_action(proposal, current_state)"]
+    DDPS -->|"Enforced Action"| Env["NetworkDefenseEnv.step() (All 8 Heads Active)"]
+    Env -->|"error_rate > 0.80"| Rollback["DDPS.evaluate_and_rollback() -> Restore Safe Snapshot"]
+    Env --> Reward["6-Term Reward R_t & Metrics"]
+    Reward --> Update["PPOAgent.update() (GAE + Clipped Loss)"]
+    Env --> Persist["RuntimePersistenceService -> RLAction, ActionApproval, SecurityViolation, EvaluationResult"]
+    Env --> Events["RedisTelemetryBroker -> WebSocket Clients"]

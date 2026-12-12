@@ -69,7 +69,7 @@ jobs:
             backend/app/api/routes_simulations.py
 
       - name: Run backend tests with coverage
-        run: pytest backend/tests/ -v --cov --cov-report=xml --cov-report=term-missing
+        run: python -m pytest backend/tests/ -v --cov --cov-report=xml --cov-report=term-missing
 
       - name: Upload backend coverage artifact
         if: always()
@@ -161,7 +161,7 @@ jobs:
 
       - name: Run integration test subset
         run: |
-          pytest backend/tests/test_api_endpoints.py \
+          python -m pytest backend/tests/test_api_endpoints.py \
                  backend/tests/test_database_neo4j.py \
                  backend/tests/test_simulation_lifecycle.py -v
 

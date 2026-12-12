@@ -1,6 +1,6 @@
 # Current System Architecture — BastionX (`localhost-sec`)
 
-**Document Status:** Canonical (Verified against source code as of commit `398d8ee`)  
+**Document Status:** Canonical (Verified against source code as of Sprint 02.1)  
 **Scope:** Actual runtime architecture, boundaries, dependencies, and verified gaps.
 
 ---
@@ -38,11 +38,12 @@ BastionX is a Python/FastAPI + React/TypeScript cyber-defence experimentation pl
 | Component | Responsibility | Actual Source Location | Dependencies | Status |
 |---|---|---|---|---|
 | **FastAPI App & Lifespan** | Router mounting, static SPA serving, DB init/seed, async Redis lifecycle | `backend/app/main.py` | `api/*`, `broker`, `db/*` | `IMPLEMENTED` |
-| **NetworkDefenseEnv** | 14-dim obs, 8-action Gymnasium env, synthetic attack equations, 6-term reward | `backend/app/environments/network_defense_env.py` | `NetworkTopology`, `ScenarioEngine`, `DDPS` | `PARTIALLY IMPLEMENTED` (4/8 actions & `T1190`/`T1048` are no-ops) |
-| **ParallelEnvironmentManager** | Synchronous 4-env wrapper (`env_a_baseline`..`env_d_experimental`) | `backend/app/environments/vector_manager.py` | `NetworkDefenseEnv` | `IMPLEMENTED` |
-| **PPOAgent & ActorCritic** | Shared PyTorch `14→64→64→8×3` Actor-Critic with GAE & clipped loss | `backend/app/rl/ppo_agent.py` | `torch`, `numpy` | `IMPLEMENTED` (`update()` lacks dedicated unit test) |
-| **DDPS Pipeline** | 5-stage validation, bounds check, cooldown/hysteresis | `backend/app/ddps/policy_stack.py` | `schemas/models.py` | `PARTIALLY IMPLEMENTED` ($\Omega_1$–$\Omega_5$ not triggered in `step()`) |
-| **CentralTrainingService** | Threaded PPO training loop, `TrainingState` machine, bounded worker retries, cleanup | `backend/app/orchestrator/training_service.py` | `ParallelEnvironmentManager`, `RemoteWorkerEnv`, `PPOAgent`, `broker` | `IMPLEMENTED` |
+| **NetworkDefenseEnv** | 14-dim obs, 8-action Gymnasium env, `T1499`/`T1110`/`T1059`/`T1046`/`T1190`/`T1048` dynamics | `backend/app/environments/network_defense_env.py` | `NetworkTopology`, `ScenarioEngine`, `DDPS` | `IMPLEMENTED` (all 8 action heads & held-out `T1190`/`T1048` active) |
+| **ParallelEnvironmentManager** | Synchronous 4-env wrapper (`env_a_baseline`, `env_b_adaptive`, `env_c_hardened`, `env_d_experimental` on held-out/alt scenario) | `backend/app/environments/vector_manager.py` | `NetworkDefenseEnv` | `IMPLEMENTED` |
+| **PPOAgent & ActorCritic** | Shared PyTorch `14→64→64→8×3` Actor-Critic with GAE, clipped loss, input validation & seeding | `backend/app/rl/ppo_agent.py` | `torch`, `numpy` | `IMPLEMENTED` (`update()`, checkpointing & seeding verified; short 4-ep horizons remain unstable) |
+| **DDPS Pipeline** | 5-stage validation, $\Omega_1$–$\Omega_5$, cooldown/hysteresis, `> 0.80` auto-rollback with input validation | `backend/app/ddps/policy_stack.py` | `schemas/models.py`, `broker` | `IMPLEMENTED` ($\Omega_1$–$\Omega_5$ & rollback verified) |
+| **CentralTrainingService** | Threaded PPO loop, `TrainingState` machine, bounded worker retries, cleanup | `backend/app/orchestrator/training_service.py` | `ParallelEnvironmentManager`, `RemoteWorkerEnv`, `PPOAgent`, `persistence_service`, `broker` | `IMPLEMENTED` |
+| **RuntimePersistenceService** | Atomic per-episode persistence (`SimulationRun`, `RLAction`, `ActionApproval`, `SecurityViolation`, `EvaluationResult`) | `backend/app/orchestrator/persistence_service.py` | `backend/db/models.py`, `migrations.py`, `SessionLocal` | `IMPLEMENTED` (verified on PostgreSQL 16 after migration `001`) |
 | **MetricsAggregationService** | Real episode & DB metric aggregation (no fabricated values) | `backend/app/orchestrator/metrics_service.py` | `backend/db/models.py` | `IMPLEMENTED` |
 | **SimulationLifecycleManager** | Validated simulation states, locking, idempotent stop/cancel, Neo4j teardown | `backend/app/orchestrator/simulation_lifecycle.py` | `ephemeral_neo4j`, `metrics_aggregator`, `broker` | `IMPLEMENTED` |
 | **RedisTelemetryBroker** | Redis Pub/Sub + per-client bounded `asyncio.Queue` (`drop_oldest` overflow) | `backend/app/telemetry/redis_broker.py` | `redis`, `redis.asyncio` | `IMPLEMENTED` |
@@ -50,7 +51,7 @@ BastionX is a Python/FastAPI + React/TypeScript cyber-defence experimentation pl
 | **Worker Server & Adapter** | Containerized FastAPI wrapper around `NetworkDefenseEnv` + `RemoteWorkerEnv` | `backend/app/worker_server.py`, `remote_worker_adapter.py`, `docker_manager.py` | `FastAPI`, `httpx`, `docker compose` | `PARTIALLY IMPLEMENTED` (synthetic math only) |
 | **GemmaReasoningService** | Incident & policy explanation report generator | `backend/app/gemma/service.py` | `pydantic`, `dotenv` | `PARTIALLY IMPLEMENTED` (template mock only; no LLM call) |
 | **MITRE STIX Importer** | Parses `enterprise-attack.json` + `aegis-mapping.json` into Postgres | `backend/mitre/importer.py`, `backend/app/api/routes_mitre.py` | `SQLAlchemy` | `IMPLEMENTED` (no frontend consumer) |
-| **PostgreSQL ORM & Seeder** | 20 ORM models across 5 domains + initial seed | `backend/db/models.py`, `postgres.py`, `seed.py` | `sqlalchemy`, `psycopg2` | `PARTIALLY IMPLEMENTED` (13 models unused at runtime) |
+| **PostgreSQL ORM, Migrations & Seeder** | 20 ORM models across 5 domains, `migrations.py` (`001_nullable_evaluation_metrics`), initial seed | `backend/db/models.py`, `postgres.py`, `migrations.py`, `seed.py` | `sqlalchemy`, `psycopg2` | `IMPLEMENTED` (Domain A runtime tables verified on PostgreSQL 16; 8 AEGIS/domain tables unused) |
 | **EphemeralGraphManager** | Run-scoped Neo4j hydration, BFS blast radius, `DETACH DELETE` teardown | `backend/db/neo4j_ephemeral.py` | `neo4j` | `PARTIALLY IMPLEMENTED` (`seed.py` node ID mismatch) |
 | **React Dashboard SPA** | 7-tab command deck + docked `TerminalCLI` | `frontend/src/App.tsx`, `frontend/src/components/*` | `React 18`, `Vite`, `Tailwind` | `PARTIALLY IMPLEMENTED` (Overview/PolicyStack live; sub-views static) |
 | **AEGIS Detection/Plugins** | Event normalizer, correlation engine, defense state machine, plugins | *(None in repo)* | — | `NOT IMPLEMENTED` |
@@ -92,9 +93,8 @@ BastionX is a Python/FastAPI + React/TypeScript cyber-defence experimentation pl
 
 ## 9. Known Architectural Gaps & Planned Evolution
 
-1. **4/8 RL Action Heads & `T1190`/`T1048` No-Ops** in `NetworkDefenseEnv.step()`.
-2. **DDPS $\Omega_1$–$\Omega_5$ Enforcement** never triggered in `NetworkDefenseEnv.step()`.
-3. **ID Mismatches:** `seed.py` (`ENV-A..D`, `auth_svc`) vs. `vector_manager.py` (`env_a_baseline..`) & `NetworkTopology` (`auth_service`).
-4. **13 Unused ORM Tables** in `backend/db/models.py`.
-5. **Static Frontend Sub-Views** (`SimulationsView`, `CyberRangeView`, `InstanceDetailModal`).
-6. **Unimplemented Components:** Real Gemini/Gemma API integration (Domain C), real containerized target services (Domain B), AEGIS detection/correlation/plugin engine, and Auth/RBAC.
+1. **PPO Horizon Sensitivity:** 4-episode training has high variance and can hit the step-60 $\Omega_3$ `segmentation_mode=0` trap; 12+ seeded episodes mitigate this but long-horizon convergence remains an active tuning area.
+2. **ID Mismatches:** `seed.py` (`ENV-A..D`, `auth_svc`) vs. `vector_manager.py` (`env_a_baseline..`) & `NetworkTopology` (`auth_service`).
+3. **Unused ORM Tables:** 8 of 20 ORM tables (`TelemetryMetric`, `SecurityObservation`, `TechniqueDetection`, `DefenseAction`, `DefencePolicy`, `GemmaReport`, `TrainingRun`, `UserRole`) remain unused at runtime.
+4. **Static Frontend Sub-Views:** `SimulationsView`, `CyberRangeView`, and `InstanceDetailModal` still render static mock data.
+5. **Unimplemented Components (Sprint 03+):** Real Gemini/Gemma API integration (Domain C), real containerized target services (Domain B), AEGIS detection/correlation/plugin engine, and Auth/RBAC.

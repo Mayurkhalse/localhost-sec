@@ -8,12 +8,15 @@ from unittest.mock import MagicMock
 
 import httpx
 
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
 from backend.app.aegis.correlation_engine import correlation_engine
 from backend.app.aegis.detection_engine import detection_engine
 from backend.app.ai_security.config import AISecurityConfig
 from backend.app.ai_security.gemma_provider import GemmaProvider
 from backend.app.ai_security.service import AISecurityService
-from backend.db.postgres import SessionLocal
+from backend.db.postgres import Base
 
 
 def _http_resp(status_code: int, json_body: dict | None = None, headers: dict | None = None) -> MagicMock:
@@ -43,7 +46,10 @@ def test_sprint_06_2_fallback_and_circuit_breaker_recovery():
     prov = GemmaProvider(config=cfg, client=mock_client)
     svc = AISecurityService(config=cfg, provider=prov)
 
-    db = SessionLocal()
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
+    TestSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    db = TestSession()
     try:
         dets = detection_engine.ingest_and_detect(
             db,

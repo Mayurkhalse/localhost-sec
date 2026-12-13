@@ -102,10 +102,22 @@ def test_ai_security_end_to_end_online_and_offline_workflows():
             ai_security_service.engine.provider = orig_engine_provider
 
         # 6. Verify offline fallback mode (without credentials) preserves deterministic workflow
-        off_res = client.post("/api/v1/ai/reason", json={"incident_id": inc_id}, headers=analyst_h)
-        assert off_res.status_code == 200
-        assert off_res.json()["model_metadata"]["origin"] == "DETERMINISTIC_FALLBACK"
-        assert off_res.json()["validation_status"] == "FALLBACK"
+        from backend.app.ai_security.config import AISecurityConfig
+        from backend.app.ai_security.gemma_provider import GemmaProvider
+
+        offline_cfg = AISecurityConfig(enabled=True, provider="gemini", model="gemma-4-26b-a4b-it", api_key="")
+        offline_prov = GemmaProvider(config=offline_cfg)
+        ai_security_service.provider = offline_prov
+        ai_security_service.engine.provider = offline_prov
+        try:
+            off_res = client.post("/api/v1/ai/reason", json={"incident_id": inc_id}, headers=analyst_h)
+            assert off_res.status_code == 200
+            assert off_res.json()["model_metadata"]["origin"] == "DETERMINISTIC_FALLBACK"
+            assert off_res.json()["validation_status"] == "FALLBACK"
+        finally:
+            ai_security_service.provider = orig_provider
+            ai_security_service.engine.provider = orig_engine_provider
+            offline_prov.close()
 
 
 @pytest.mark.live_provider

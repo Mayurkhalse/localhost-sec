@@ -14,6 +14,7 @@ import { SimulationsView } from './components/SimulationsView';
 import { PolicyStackView } from './components/PolicyStackView';
 import { CyberRangeView } from './components/CyberRangeView';
 import { AiReasoningView } from './components/AiReasoningView';
+import { InvestigationWorkbench } from './components/InvestigationWorkbench';
 import { TerminalCLI } from './components/TerminalCLI';
 
 import { 
@@ -383,6 +384,10 @@ export const App: React.FC = () => {
               <AiReasoningView 
                 explanation={report?.gemma_ai_explanation}
               />
+            )}
+
+            {currentTab === 'investigations' && (
+              <InvestigationWorkbench />
             )}
 
             {currentTab === 'terminal' && (

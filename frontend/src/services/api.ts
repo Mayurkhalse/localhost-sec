@@ -363,3 +363,79 @@ export async function fetchMitreCoverage() {
   return res.json();
 }
 
+// ============================================================================
+// Sprint 07: Threat Hunting, Attack Graph, Anomalies & Investigations
+// ============================================================================
+
+export async function createHunt(huntType: string, querySpec: Record<string, unknown>, scopeId?: string) {
+  const res = await fetch(`${API_BASE}/hunting/hunts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ hunt_type: huntType, query_spec: querySpec, scope_id: scopeId }),
+  });
+  if (!res.ok) throw new Error('Failed to create hunt');
+  return res.json();
+}
+
+export async function executeHunt(huntId: string) {
+  const res = await fetch(`${API_BASE}/hunting/hunts/${huntId}/execute`, {
+    method: 'POST',
+    headers: authHeaders(),
+  });
+  if (!res.ok) throw new Error('Failed to execute hunt');
+  return res.json();
+}
+
+export async function fetchHunts() {
+  const res = await fetch(`${API_BASE}/hunting/hunts`, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Failed to fetch hunts');
+  return res.json();
+}
+
+export async function buildAttackGraph(payload: { scope_id?: string; incident_id?: string; source_id?: string; max_depth?: number }) {
+  const res = await fetch(`${API_BASE}/attack-graph/build`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error('Failed to build attack graph');
+  return res.json();
+}
+
+export async function runInvestigation(payload: { title: string; target_entity: string; incident_id?: string; scope_id?: string; include_ai?: boolean }) {
+  const res = await fetch(`${API_BASE}/investigations`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error('Failed to run investigation');
+  return res.json();
+}
+
+export async function fetchInvestigations() {
+  const res = await fetch(`${API_BASE}/investigations`, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Failed to fetch investigations');
+  return res.json();
+}
+
+export async function fetchBehavioralAnomalies() {
+  const res = await fetch(`${API_BASE}/aegis/anomalies`, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Failed to fetch behavioral anomalies');
+  return res.json();
+}
+
+export async function recommendAdaptiveDefense(payload: { incident_id?: string; investigation_id?: string; submit_for_approval?: boolean }) {
+  const res = await fetch(`${API_BASE}/aegis/adaptive-defense/recommend`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error('Failed to recommend adaptive defense');
+  return res.json();
+}
+
+export async function fetchAdaptiveRecommendations() {
+  const res = await fetch(`${API_BASE}/aegis/adaptive-defense/recommendations`, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Failed to fetch adaptive recommendations');
+  return res.json();
+}

@@ -3,6 +3,7 @@ Sprint 06.1 End-to-End Assurance Scenarios (RBAC, Cross-Range Correlation Isolat
 Complete AEGIS -> Intel -> Domain C -> DDPS -> Human Approval Defense Boundary).
 """
 
+import uuid
 from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
@@ -82,6 +83,9 @@ def test_sprint_06_1_rbac_and_input_validation_on_intelligence_routes():
 def test_sprint_06_1_cross_range_correlation_isolation():
     db = next(get_db())
     try:
+        suffix = uuid.uuid4().hex[:8]
+        scope_a = f"range-alpha-{suffix}"
+        scope_b = f"range-beta-{suffix}"
         now = datetime.now(timezone.utc).isoformat()
         d_a = detection_engine.ingest_and_detect(
             db,
@@ -91,7 +95,7 @@ def test_sprint_06_1_cross_range_correlation_isolation():
                 "target_service": "auth_service",
                 "event_type": "suspicious_login",
                 "timestamp": now,
-                "metrics": {"range_id": "range-alpha", "prior_failed_logins": 9},
+                "metrics": {"range_id": scope_a, "prior_failed_logins": 9},
             },
         )
         d_b = detection_engine.ingest_and_detect(
@@ -102,17 +106,17 @@ def test_sprint_06_1_cross_range_correlation_isolation():
                 "target_service": "auth_service",
                 "event_type": "suspicious_login",
                 "timestamp": now,
-                "metrics": {"range_id": "range-beta", "prior_failed_logins": 9},
+                "metrics": {"range_id": scope_b, "prior_failed_logins": 9},
             },
         )
         inc_a = correlation_engine.correlate(db, d_a)
         inc_b = correlation_engine.correlate(db, d_b)
         assert inc_a[0].incident_id != inc_b[0].incident_id
-        assert inc_a[0].correlation_key.startswith("range-alpha:")
-        assert inc_b[0].correlation_key.startswith("range-beta:")
+        assert inc_a[0].correlation_key.startswith(f"{scope_a}:")
+        assert inc_b[0].correlation_key.startswith(f"{scope_b}:")
 
-        chain_a = correlation_engine.correlate_attack_chain(db, "198.51.100.55", scope_id="range-alpha")
-        chain_b = correlation_engine.correlate_attack_chain(db, "198.51.100.55", scope_id="range-beta")
+        chain_a = correlation_engine.correlate_attack_chain(db, "198.51.100.55", scope_id=scope_a)
+        chain_b = correlation_engine.correlate_attack_chain(db, "198.51.100.55", scope_id=scope_b)
         assert chain_a["incident_count"] == 1
         assert chain_b["incident_count"] == 1
     finally:

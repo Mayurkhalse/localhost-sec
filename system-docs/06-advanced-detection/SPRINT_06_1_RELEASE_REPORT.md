@@ -1,7 +1,7 @@
 # Sprint 06.1 — Threat Intelligence & Detection Assurance Release Report
 
 **Date:** 2026-12-14
-**Verdict:** `PARTIAL`
+**Verdict:** `PARTIAL` (Closed by Sprint 06.2 -> `READY`; see [SPRINT_06_2_RELEASE_REPORT.md](SPRINT_06_2_RELEASE_REPORT.md))
 
 ## 1. Release Gate Summary
 

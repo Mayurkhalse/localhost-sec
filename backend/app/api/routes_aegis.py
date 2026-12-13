@@ -9,9 +9,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from backend.app.aegis.correlation_engine import correlation_engine
+from backend.app.aegis.correlation_engine import IncidentStatus, correlation_engine
 from backend.app.aegis.defense_state_machine import defense_state_machine
 from backend.app.aegis.detection_engine import detection_engine
+from backend.app.aegis.risk_scoring import risk_scorer
 from backend.app.auth.security import AuthenticatedUser, require_permission
 from backend.app.schemas.models import DefensiveActionProposal
 from backend.db.models import SecurityIncident, TechniqueDetection
@@ -73,26 +74,67 @@ def list_detections(
     ]
 
 
+class IncidentStatusRequest(BaseModel):
+    status: str
+
+
 @router.get("/incidents")
 def list_incidents(
     db: Session = Depends(get_db),
     _: AuthenticatedUser = Depends(require_permission("incidents:view")),
 ) -> List[Dict[str, Any]]:
     rows = db.query(SecurityIncident).order_by(SecurityIncident.updated_at.desc()).limit(50).all()
-    return [
-        {
-            "incident_id": str(r.incident_id),
-            "correlation_key": r.correlation_key,
-            "source_id": r.source_id,
-            "target_service": r.target_service,
-            "technique_id": r.technique_id,
-            "severity": r.severity,
-            "status": r.status,
-            "detection_count": r.detection_count,
-            "summary": r.summary,
-        }
-        for r in rows
-    ]
+    out = []
+    for r in rows:
+        risk = risk_scorer.score_incident(
+            severity=r.severity,
+            confidence=0.9,
+            detection_count=r.detection_count,
+            distinct_techniques=1,
+            target_service=r.target_service,
+        )
+        out.append(
+            {
+                "incident_id": str(r.incident_id),
+                "correlation_key": r.correlation_key,
+                "source_id": r.source_id,
+                "target_service": r.target_service,
+                "technique_id": r.technique_id,
+                "severity": r.severity,
+                "status": r.status,
+                "detection_count": r.detection_count,
+                "summary": r.summary,
+                "risk_score": risk.total_score,
+                "priority_tier": risk.priority_tier,
+                "risk_breakdown": risk.model_dump(),
+            }
+        )
+    return out
+
+
+@router.post("/incidents/{incident_id}/status")
+def update_incident_status(
+    incident_id: str,
+    req: IncidentStatusRequest,
+    db: Session = Depends(get_db),
+    _: AuthenticatedUser = Depends(require_permission("defense:propose")),
+) -> Dict[str, Any]:
+    try:
+        target = IncidentStatus(req.status.upper())
+        return correlation_engine.transition_incident(db, incident_id, target).model_dump()
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/incidents/chain/{source_id}")
+def get_attack_chain(
+    source_id: str,
+    db: Session = Depends(get_db),
+    _: AuthenticatedUser = Depends(require_permission("incidents:view")),
+) -> Dict[str, Any]:
+    return correlation_engine.correlate_attack_chain(db, source_id)
 
 
 @router.post("/defense/propose")

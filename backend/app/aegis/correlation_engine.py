@@ -7,12 +7,13 @@ manages incident lifecycle (OPEN -> INVESTIGATING -> CONTAINED -> RESOLVED -> RE
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Dict, List
+from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.app.aegis.detection_engine import DetectionOutput
+from backend.app.aegis.risk_scoring import risk_scorer
 from backend.app.telemetry.redis_broker import broker
 from backend.db.models import IncidentDetectionLink, SecurityIncident
 
@@ -46,6 +47,10 @@ class IncidentRecord(BaseModel):
     status: str
     detection_count: int
     summary: str
+    risk_score: float = 0.0
+    priority_tier: str = "P3_MEDIUM"
+    risk_breakdown: Optional[Dict[str, Any]] = None
+    mitre_techniques: List[str] = Field(default_factory=list)
 
 
 class CorrelationEngine:
@@ -98,6 +103,18 @@ class CorrelationEngine:
             db.commit()
             db.refresh(incident)
 
+            distinct_techs = {
+                str(r.technique_id)
+                for r in db.query(SecurityIncident.technique_id).filter_by(source_id=incident.source_id).all()
+            }
+            risk = risk_scorer.score_incident(
+                severity=incident.severity,
+                confidence=det.confidence,
+                detection_count=incident.detection_count,
+                distinct_techniques=max(1, len(distinct_techs)),
+                target_service=incident.target_service,
+            )
+
             rec = IncidentRecord(
                 incident_id=str(incident.incident_id),
                 correlation_key=incident.correlation_key,
@@ -108,6 +125,10 @@ class CorrelationEngine:
                 status=incident.status,
                 detection_count=incident.detection_count,
                 summary=incident.summary,
+                risk_score=risk.total_score,
+                priority_tier=risk.priority_tier,
+                risk_breakdown=risk.model_dump(),
+                mitre_techniques=sorted(distinct_techs) or [incident.technique_id],
             )
             results.append(rec)
             broker.publish_event("aegis.incidents", {"event_type": "aegis.incident", "incident": rec.model_dump()})
@@ -134,6 +155,37 @@ class CorrelationEngine:
             detection_count=inc.detection_count,
             summary=inc.summary,
         )
+
+    def correlate_attack_chain(self, db: Session, source_id: str) -> Dict[str, Any]:
+        """Aggregates multi-stage incidents for a source/entity into an attack progression summary."""
+        rows = (
+            db.query(SecurityIncident).filter_by(source_id=source_id).order_by(SecurityIncident.created_at.asc()).all()
+        )
+        techniques = list(dict.fromkeys(str(r.technique_id) for r in rows))
+        targets = list(dict.fromkeys(str(r.target_service) for r in rows))
+        max_sev = "low"
+        for r in rows:
+            if SEVERITY_RANK.get(r.severity, 0) > SEVERITY_RANK.get(max_sev, 0):
+                max_sev = r.severity
+        total_dets = sum(int(r.detection_count) for r in rows)
+        risk = risk_scorer.score_incident(
+            severity=max_sev,
+            confidence=0.9 if rows else 0.5,
+            detection_count=max(1, total_dets),
+            distinct_techniques=max(1, len(techniques)),
+            target_service=targets[-1] if targets else "app_api",
+        )
+        return {
+            "source_id": source_id,
+            "incident_count": len(rows),
+            "total_detections": total_dets,
+            "techniques": techniques,
+            "affected_entities": targets,
+            "max_severity": max_sev,
+            "risk_score": risk.total_score,
+            "priority_tier": risk.priority_tier,
+            "risk_breakdown": risk.model_dump(),
+        }
 
 
 correlation_engine = CorrelationEngine()

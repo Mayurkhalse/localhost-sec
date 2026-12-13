@@ -4,10 +4,12 @@ Ingests, validates, and normalizes container/simulation telemetry, evaluates ext
 MITRE ATT&CK rules (T1110, T1190, T1048, T1499, T1046), deduplicates, and persists detections.
 """
 
+import time
 import uuid
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Deque, Dict, List, Optional
 
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
@@ -37,7 +39,7 @@ class TelemetryEvent(BaseModel):
         return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
-@dataclass(frozen=True)
+@dataclass
 class DetectionRule:
     rule_id: str
     technique_id: str
@@ -45,6 +47,11 @@ class DetectionRule:
     confidence: float
     predicate: Callable[[TelemetryEvent], bool]
     explanation_fn: Callable[[TelemetryEvent], str]
+    name: str = ""
+    version: str = "1.0"
+    enabled: bool = True
+    thresholds: Dict[str, float] = field(default_factory=dict)
+    evidence_requirements: List[str] = field(default_factory=list)
 
 
 class DetectionOutput(BaseModel):
@@ -61,6 +68,12 @@ class DetectionOutput(BaseModel):
     status: str
     explanation: str
     deduplicated: bool = False
+    event_id: str = ""
+    rule_name: str = ""
+    rule_version: str = "1.0"
+    source_domain: str = "aegis"
+    affected_entity: str = ""
+    dedup_key: str = ""
 
 
 class DetectionEngine:
@@ -128,15 +141,129 @@ class DetectionEngine:
                 explanation_fn=lambda ev: (
                     f"Internal network service discovery from {ev.source_service} -> {ev.target_service}"
                 ),
+                name="Network Service Discovery",
+                evidence_requirements=["event_type:lateral_probe|port_scan"],
+            ),
+            DetectionRule(
+                rule_id="AEGIS-RULE-T1078",
+                technique_id="T1078",
+                severity="high",
+                confidence=0.89,
+                predicate=lambda ev: (
+                    ev.event_type in ("suspicious_login", "impossible_travel")
+                    or (
+                        bool(ev.metrics.get("login_success", False))
+                        and float(ev.metrics.get("prior_failed_logins", 0)) >= 5
+                    )
+                ),
+                explanation_fn=lambda ev: (
+                    f"Suspicious valid-account authentication on {ev.target_service} "
+                    f"(prior_failed_logins={ev.metrics.get('prior_failed_logins', 0)})"
+                ),
+                name="Valid Accounts / Suspicious Login Pattern",
+                thresholds={"prior_failed_logins": 5.0},
+                evidence_requirements=["login_success+prior_failed_logins|suspicious_login"],
+            ),
+            DetectionRule(
+                rule_id="AEGIS-RULE-T1021",
+                technique_id="T1021",
+                severity="high",
+                confidence=0.87,
+                predicate=lambda ev: (
+                    ev.event_type in ("unusual_internal_conn", "lateral_movement")
+                    or bool(ev.metrics.get("unauthorized_east_west", False))
+                ),
+                explanation_fn=lambda ev: (
+                    f"Unusual east-west remote service connection from {ev.source_service} -> {ev.target_service}"
+                ),
+                name="Remote Services / Lateral Connection",
+                evidence_requirements=["unauthorized_east_west|lateral_movement"],
+            ),
+            DetectionRule(
+                rule_id="AEGIS-RULE-T1611",
+                technique_id="T1611",
+                severity="critical",
+                confidence=0.91,
+                predicate=lambda ev: (
+                    ev.event_type in ("container_anomaly", "container_escape_probe")
+                    or (float(ev.metrics.get("cpu_pct", 0.0)) >= 95.0 and float(ev.metrics.get("pids_count", 0)) >= 120)
+                ),
+                explanation_fn=lambda ev: (
+                    f"Abnormal container activity / resource pressure on {ev.source_service} "
+                    f"(cpu_pct={ev.metrics.get('cpu_pct', 'n/a')}, pids={ev.metrics.get('pids_count', 'n/a')})"
+                ),
+                name="Container Escape / Resource Anomaly",
+                thresholds={"cpu_pct": 95.0, "pids_count": 120.0},
+                evidence_requirements=["container_escape_probe|cpu_pct+pids_count"],
             ),
         ]
         self._dedup_cache: Dict[str, str] = {}
+        self._rule_audit_log: Deque[Dict[str, Any]] = deque(maxlen=200)
+        self._latencies_ms: Deque[float] = deque(maxlen=200)
+        self._metrics: Dict[str, int] = {
+            "events_ingested": 0,
+            "events_rejected": 0,
+            "detections_total": 0,
+            "duplicate_detections": 0,
+        }
 
     def register_rule(self, rule: DetectionRule) -> None:
         self._rules.append(rule)
 
+    def set_rule_enabled(self, rule_id: str, enabled: bool, actor: str = "system") -> bool:
+        for r in self._rules:
+            if r.rule_id == rule_id:
+                prev = r.enabled
+                r.enabled = enabled
+                self._rule_audit_log.append(
+                    {
+                        "rule_id": rule_id,
+                        "actor": actor,
+                        "from_enabled": prev,
+                        "to_enabled": enabled,
+                        "recorded_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                )
+                return True
+        return False
+
+    def list_rules(self) -> List[Dict[str, Any]]:
+        return [
+            {
+                "rule_id": r.rule_id,
+                "name": r.name or r.rule_id,
+                "technique_id": r.technique_id,
+                "severity": r.severity,
+                "confidence": r.confidence,
+                "version": r.version,
+                "enabled": r.enabled,
+                "thresholds": dict(r.thresholds),
+                "evidence_requirements": list(r.evidence_requirements),
+            }
+            for r in self._rules
+        ]
+
+    def get_rule_audit_log(self) -> List[Dict[str, Any]]:
+        return list(self._rule_audit_log)
+
+    def get_metrics(self) -> Dict[str, Any]:
+        lats = list(self._latencies_ms)
+        return {
+            **self._metrics,
+            "mean_detection_latency_ms": round(sum(lats) / len(lats), 3) if lats else 0.0,
+            "active_rules_count": sum(1 for r in self._rules if r.enabled),
+            "total_rules_count": len(self._rules),
+        }
+
     def ingest_and_detect(self, db: Session, raw_event: Dict[str, Any]) -> List[DetectionOutput]:
-        ev = TelemetryEvent(**raw_event)
+        t0 = time.monotonic()
+        try:
+            ev = TelemetryEvent(**raw_event)
+        except Exception:
+            self._metrics["events_rejected"] += 1
+            raise
+        self._metrics["events_ingested"] += 1
+        src_domain = str(ev.metrics.get("source_type") or "aegis")
         corr_id = uuid.uuid4()
         run_uuid = uuid.UUID(ev.run_id) if ev.run_id else None
 
@@ -160,11 +287,12 @@ class DetectionEngine:
         bucket = int(ev.timestamp.timestamp() // 60)
 
         for rule in self._rules:
-            if not rule.predicate(ev):
+            if not rule.enabled or not rule.predicate(ev):
                 continue
 
             dedup_key = f"{ev.source_id}:{ev.target_service}:{rule.technique_id}:{rule.rule_id}:{bucket}"
             if dedup_key in self._dedup_cache:
+                self._metrics["duplicate_detections"] += 1
                 existing_id = self._dedup_cache[dedup_key]
                 outputs.append(
                     DetectionOutput(
@@ -181,6 +309,12 @@ class DetectionEngine:
                         status="deduplicated",
                         explanation=rule.explanation_fn(ev),
                         deduplicated=True,
+                        event_id=str(obs.event_id),
+                        rule_name=rule.name or rule.rule_id,
+                        rule_version=rule.version,
+                        source_domain=src_domain,
+                        affected_entity=ev.target_service,
+                        dedup_key=dedup_key,
                     )
                 )
                 continue
@@ -228,11 +362,19 @@ class DetectionEngine:
                 status="new",
                 explanation=rule.explanation_fn(ev),
                 deduplicated=False,
+                event_id=str(obs.event_id),
+                rule_name=rule.name or rule.rule_id,
+                rule_version=rule.version,
+                source_domain=src_domain,
+                affected_entity=ev.target_service,
+                dedup_key=dedup_key,
             )
+            self._metrics["detections_total"] += 1
             outputs.append(out)
             broker.publish_event("aegis.detections", {"event_type": "aegis.detection", "detection": out.model_dump()})
 
         db.commit()
+        self._latencies_ms.append(round((time.monotonic() - t0) * 1000.0, 3))
         return outputs
 
 

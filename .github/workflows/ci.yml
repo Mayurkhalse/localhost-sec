@@ -51,7 +51,12 @@ jobs:
             backend/app/aegis/detection_engine.py \
             backend/app/aegis/correlation_engine.py \
             backend/app/aegis/risk_scoring.py \
+            backend/app/aegis/behavioral_detection.py \
+            backend/app/aegis/adaptive_defense.py \
             backend/app/aegis/defense_state_machine.py \
+            backend/app/threat_hunting/engine.py \
+            backend/app/threat_hunting/attack_graph.py \
+            backend/app/threat_hunting/investigation_service.py \
             backend/app/intelligence/provider.py \
             backend/app/intelligence/cache.py \
             backend/app/intelligence/service.py \
@@ -60,6 +65,7 @@ jobs:
             backend/app/api/routes_aegis.py \
             backend/app/api/routes_approvals.py \
             backend/app/api/routes_intelligence.py \
+            backend/app/api/routes_hunting.py \
             backend/tests/test_redis_websocket.py \
             backend/tests/test_training_service.py \
             backend/tests/test_metrics_service.py \
@@ -90,7 +96,12 @@ jobs:
             backend/app/aegis/detection_engine.py \
             backend/app/aegis/correlation_engine.py \
             backend/app/aegis/risk_scoring.py \
+            backend/app/aegis/behavioral_detection.py \
+            backend/app/aegis/adaptive_defense.py \
             backend/app/aegis/defense_state_machine.py \
+            backend/app/threat_hunting/engine.py \
+            backend/app/threat_hunting/attack_graph.py \
+            backend/app/threat_hunting/investigation_service.py \
             backend/app/intelligence/provider.py \
             backend/app/intelligence/cache.py \
             backend/app/intelligence/service.py \
@@ -99,6 +110,7 @@ jobs:
             backend/app/api/routes_aegis.py \
             backend/app/api/routes_approvals.py \
             backend/app/api/routes_intelligence.py \
+            backend/app/api/routes_hunting.py \
             backend/app/api/routes_ai.py \
             backend/app/ai_security/
 
@@ -122,7 +134,12 @@ jobs:
             backend/app/aegis/detection_engine.py \
             backend/app/aegis/correlation_engine.py \
             backend/app/aegis/risk_scoring.py \
+            backend/app/aegis/behavioral_detection.py \
+            backend/app/aegis/adaptive_defense.py \
             backend/app/aegis/defense_state_machine.py \
+            backend/app/threat_hunting/engine.py \
+            backend/app/threat_hunting/attack_graph.py \
+            backend/app/threat_hunting/investigation_service.py \
             backend/app/intelligence/provider.py \
             backend/app/intelligence/cache.py \
             backend/app/intelligence/service.py \
@@ -131,6 +148,7 @@ jobs:
             backend/app/api/routes_aegis.py \
             backend/app/api/routes_approvals.py \
             backend/app/api/routes_intelligence.py \
+            backend/app/api/routes_hunting.py \
             backend/app/api/routes_ai.py \
             backend/app/ai_security/config.py \
             backend/app/ai_security/schemas.py \

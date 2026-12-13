@@ -42,6 +42,8 @@ def scan_prompt_injections(context: ScopedSecurityContext) -> List[str]:
     for ev in context.evidence_items:
         texts.append(ev.summary)
         texts.append(json.dumps(ev.raw_fields))
+    if context.intel_enrichment:
+        texts.append(json.dumps(context.intel_enrichment))
 
     joined = "\n".join(texts)
     for pat in INJECTION_PATTERNS:

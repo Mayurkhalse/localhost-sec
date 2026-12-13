@@ -5,7 +5,7 @@ Protected by RBAC.
 
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -57,10 +57,14 @@ def ingest_telemetry(
 
 @router.get("/detections")
 def list_detections(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     _: AuthenticatedUser = Depends(require_permission("incidents:view")),
 ) -> List[Dict[str, Any]]:
-    rows = db.query(TechniqueDetection).order_by(TechniqueDetection.detected_at.desc()).limit(50).all()
+    rows = (
+        db.query(TechniqueDetection).order_by(TechniqueDetection.detected_at.desc()).offset(offset).limit(limit).all()
+    )
     return [
         {
             "detection_id": str(r.detection_id),
@@ -80,10 +84,12 @@ class IncidentStatusRequest(BaseModel):
 
 @router.get("/incidents")
 def list_incidents(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     _: AuthenticatedUser = Depends(require_permission("incidents:view")),
 ) -> List[Dict[str, Any]]:
-    rows = db.query(SecurityIncident).order_by(SecurityIncident.updated_at.desc()).limit(50).all()
+    rows = db.query(SecurityIncident).order_by(SecurityIncident.updated_at.desc()).offset(offset).limit(limit).all()
     out = []
     for r in rows:
         risk = risk_scorer.score_incident(
@@ -131,10 +137,11 @@ def update_incident_status(
 @router.get("/incidents/chain/{source_id}")
 def get_attack_chain(
     source_id: str,
+    scope_id: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     _: AuthenticatedUser = Depends(require_permission("incidents:view")),
 ) -> Dict[str, Any]:
-    return correlation_engine.correlate_attack_chain(db, source_id)
+    return correlation_engine.correlate_attack_chain(db, source_id, scope_id=scope_id)
 
 
 @router.post("/defense/propose")

@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from backend.app.aegis.detection_engine import detection_engine
 from backend.app.ai_security.mitre_context import get_mitre_coverage_matrix
 from backend.app.auth.security import AuthenticatedUser, require_permission
+from backend.app.intelligence.provider import VALID_INDICATOR_TYPES
 from backend.app.intelligence.service import intel_service
 
 router = APIRouter(prefix="/api/v1/intelligence", tags=["Threat Intelligence & Detection Rules"])
@@ -22,12 +23,15 @@ class ToggleRuleRequest(BaseModel):
 
 @router.get("/lookup")
 def lookup_indicator(
-    indicator: str = Query(..., min_length=1),
+    indicator: str = Query(..., min_length=1, max_length=512),
     indicator_type: str = Query("ip"),
     bypass_cache: bool = Query(False),
     _: AuthenticatedUser = Depends(require_permission("incidents:view")),
 ) -> Dict[str, Any]:
-    return intel_service.lookup(indicator, indicator_type=indicator_type, bypass_cache=bypass_cache).model_dump()
+    try:
+        return intel_service.lookup(indicator, indicator_type=indicator_type, bypass_cache=bypass_cache).model_dump()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.get("/health")
@@ -39,12 +43,15 @@ def intelligence_health(
 
 @router.post("/cache/invalidate")
 def invalidate_intel_cache(
-    indicator: str = Query(..., min_length=1),
+    indicator: str = Query(..., min_length=1, max_length=512),
     indicator_type: str = Query("ip"),
-    _: AuthenticatedUser = Depends(require_permission("defense:propose")),
+    _: AuthenticatedUser = Depends(require_permission("intelligence:manage")),
 ) -> Dict[str, Any]:
-    removed = intel_service.cache.invalidate(indicator, indicator_type)
-    return {"invalidated": removed, "indicator": indicator, "indicator_type": indicator_type}
+    norm_type = indicator_type.strip().lower()
+    if norm_type not in VALID_INDICATOR_TYPES:
+        raise HTTPException(status_code=400, detail=f"Unsupported indicator_type '{indicator_type}'")
+    removed = intel_service.cache.invalidate(indicator, norm_type)
+    return {"invalidated": removed, "indicator": indicator.strip(), "indicator_type": norm_type}
 
 
 @router.get("/rules")
@@ -58,7 +65,7 @@ def list_detection_rules(
 def toggle_detection_rule(
     rule_id: str,
     req: ToggleRuleRequest,
-    user: AuthenticatedUser = Depends(require_permission("defense:propose")),
+    user: AuthenticatedUser = Depends(require_permission("intelligence:manage")),
 ) -> Dict[str, Any]:
     ok = detection_engine.set_rule_enabled(rule_id, req.enabled, actor=user.username)
     if not ok:

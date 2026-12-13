@@ -33,6 +33,7 @@ ROLE_PERMISSIONS: Dict[str, Set[str]] = {
         "incidents:view",
         "defense:propose",
         "approval:decide",
+        "intelligence:manage",
         "users:manage",
     },
     "SECURITY_OPERATOR": {
@@ -42,6 +43,7 @@ ROLE_PERMISSIONS: Dict[str, Set[str]] = {
         "incidents:view",
         "defense:propose",
         "approval:decide",
+        "intelligence:manage",
     },
     "ANALYST": {
         "telemetry:view",

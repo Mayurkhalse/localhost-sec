@@ -38,7 +38,8 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
   const [auditLogs, setAuditLogs] = useState<Array<{ audit_id: string; actor_username?: string | null; from_status: string; to_status: string; reason?: string | null }>>([]);
   const [mitreCoverage, setMitreCoverage] = useState<Array<{ technique_id: string; name: string; tactic: string; coverage_status: string }>>([]);
   const [intelQuery, setIntelQuery] = useState('198.51.100.42');
-  const [intelResult, setIntelResult] = useState<{ indicator: string; reputation: string; confidence: number; source: string; detail: string } | null>(null);
+  const [intelLoading, setIntelLoading] = useState(false);
+  const [intelResult, setIntelResult] = useState<{ indicator: string; reputation: string; confidence: number; source: string; status?: string; detail: string } | null>(null);
   const [decisionReason, setDecisionReason] = useState('');
   const [aegisError, setAegisError] = useState<string | null>(null);
 
@@ -67,11 +68,21 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
   }
 
   async function handleIntelLookup() {
+    const trimmed = intelQuery.trim();
+    if (!trimmed) {
+      setAegisError('Enter an indicator (IP, domain, or hash) before lookup.');
+      return;
+    }
+    setIntelLoading(true);
+    setAegisError(null);
     try {
-      const res = await lookupThreatIntel(intelQuery, intelQuery.includes('.') && !/^\d/.test(intelQuery) ? 'domain' : 'ip');
+      const res = await lookupThreatIntel(trimmed, trimmed.includes('.') && !/^\d/.test(trimmed) ? 'domain' : 'ip');
       setIntelResult(res);
     } catch (err) {
+      setIntelResult(null);
       setAegisError(err instanceof Error ? err.message : 'Threat intel lookup failed');
+    } finally {
+      setIntelLoading(false);
     }
   }
 
@@ -314,15 +325,23 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
                   />
                   <button
                     onClick={handleIntelLookup}
-                    className="px-2.5 py-1 rounded bg-slate-900 text-white text-xs font-semibold"
+                    disabled={intelLoading}
+                    className="px-2.5 py-1 rounded bg-slate-900 text-white text-xs font-semibold disabled:opacity-50"
                   >
-                    Lookup
+                    {intelLoading ? 'Checking...' : 'Lookup'}
                   </button>
                 </div>
                 {intelResult && (
-                  <div className="p-2 rounded bg-slate-50 border border-slate-200 text-[11px] space-y-0.5">
+                  <div
+                    className={`p-2 rounded border text-[11px] space-y-0.5 ${
+                      intelResult.status === 'error' || intelResult.source === 'external_error'
+                        ? 'bg-amber-50 border-amber-300'
+                        : 'bg-slate-50 border-slate-200'
+                    }`}
+                  >
                     <div className="font-bold text-slate-800">
                       {intelResult.indicator} · {intelResult.reputation.toUpperCase()} (conf {intelResult.confidence})
+                      {intelResult.status && intelResult.status !== 'ok' ? ` · ${intelResult.status.toUpperCase()}` : ''}
                     </div>
                     <div className="text-slate-600">
                       Source: {intelResult.source} · {intelResult.detail}

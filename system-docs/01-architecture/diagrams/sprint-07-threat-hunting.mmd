@@ -1,0 +1,45 @@
+flowchart LR
+  subgraph Sources["Telemetry & Evidence Sources"]
+    DA["Domain A Simulations"]
+    DB["Domain B Cyber Range"]
+    Obs["SecurityObservation / TechniqueDetection"]
+    Inc["SecurityIncident"]
+    Intel["ThreatIntelligenceService"]
+  end
+
+  subgraph Sprint07["Sprint 07 Investigation & Hunting Plane"]
+    Hunt["ThreatHuntingEngine<br/>(IOC / MITRE / Behavioral / Historical)"]
+    Behav["BehavioralAnomalyEngine<br/>(Deterministic Statistical Baselines)"]
+    Graph["AttackGraphService<br/>(Neo4j 5 + Explicit Degraded Fallback)"]
+    Inv["InvestigationService<br/>(Evidence vs Hypothesis Separation)"]
+    Adapt["AdaptiveDefenseService<br/>(8-Head Context Recommendations)"]
+  end
+
+  subgraph Governance["Authoritative Defense & Persistence"]
+    AI["Domain C Gemma Reasoning<br/>(Fenced Evidence Advisor)"]
+    DDPS["DDPS Omega 1-5"]
+    Approve["Human Approval & RBAC"]
+    Exec["DefenseStateMachine<br/>(Trusted Execution & Audit)"]
+    PG["PostgreSQL 16"]
+  end
+
+  DA --> Obs
+  DB --> Obs
+  Obs --> Inc
+  Obs --> Hunt
+  Inc --> Hunt
+  Obs --> Behav
+  Inc --> Graph
+  Intel --> Inv
+  Hunt --> Inv
+  Behav --> Inv
+  Graph --> Inv
+  Inv --> AI
+  AI --> Adapt
+  Adapt --> DDPS
+  DDPS --> Approve
+  Approve --> Exec
+  Hunt --> PG
+  Behav --> PG
+  Inv --> PG
+  Adapt --> PG

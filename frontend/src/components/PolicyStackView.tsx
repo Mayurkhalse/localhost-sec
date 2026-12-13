@@ -7,6 +7,8 @@ import {
   fetchAegisIncidents,
   fetchCurrentUser,
   fetchPendingApprovals,
+  fetchPlatformAudit,
+  fetchPlatformExecutions,
   rejectDefenseAction,
 } from '../services/api';
 
@@ -30,6 +32,8 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
   const [detections, setDetections] = useState<Array<{ detection_id: string; technique_id: string; detector_id: string; confidence: number }>>([]);
   const [incidents, setIncidents] = useState<Array<{ incident_id: string; technique_id: string; severity: string; status: string; summary: string }>>([]);
   const [approvals, setApprovals] = useState<Array<{ approval_id: string; status: string; expires_at?: string | null; proposed_action: Record<string, number> }>>([]);
+  const [executions, setExecutions] = useState<Array<{ execution_id: string; state: string; ddps_approved: boolean; created_at?: string }>>([]);
+  const [auditLogs, setAuditLogs] = useState<Array<{ audit_id: string; actor_username?: string | null; from_status: string; to_status: string; reason?: string | null }>>([]);
   const [decisionReason, setDecisionReason] = useState('');
   const [aegisError, setAegisError] = useState<string | null>(null);
 
@@ -37,14 +41,18 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
 
   async function refreshAegisState() {
     try {
-      const [det, inc, pend] = await Promise.all([
+      const [det, inc, pend, execs, aud] = await Promise.all([
         fetchAegisDetections(),
         fetchAegisIncidents(),
         fetchPendingApprovals(),
+        fetchPlatformExecutions(10, 0).catch(() => []),
+        fetchPlatformAudit(10, 0).catch(() => []),
       ]);
       setDetections(det);
       setIncidents(inc);
       setApprovals(pend);
+      setExecutions(execs);
+      setAuditLogs(aud);
       setAegisError(null);
     } catch {
       // Unauthenticated or backend offline
@@ -236,6 +244,40 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
                   </div>
                 ))
               )}
+            </div>
+
+            <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-slate-100">
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold text-slate-700">Recent Defense Executions ({executions.length})</div>
+                {executions.length === 0 ? (
+                  <div className="text-xs text-slate-400">No defense executions recorded yet.</div>
+                ) : (
+                  executions.slice(0, 5).map((ex) => (
+                    <div key={ex.execution_id} className="p-2 rounded bg-slate-50 border border-slate-100 text-[11px] flex justify-between">
+                      <span className="font-mono text-slate-700">{ex.execution_id.slice(0, 8)}</span>
+                      <span className="font-semibold text-slate-800">
+                        {ex.state} · DDPS:{ex.ddps_approved ? 'OK' : 'NO'}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold text-slate-700">Approval Audit Explorer ({auditLogs.length})</div>
+                {auditLogs.length === 0 ? (
+                  <div className="text-xs text-slate-400">No approval audit transitions recorded yet.</div>
+                ) : (
+                  auditLogs.slice(0, 5).map((a) => (
+                    <div key={a.audit_id} className="p-2 rounded bg-slate-50 border border-slate-100 text-[11px]">
+                      <span className="font-semibold text-slate-800">{a.actor_username || 'system'}</span>:{' '}
+                      <span className="font-mono text-slate-600">
+                        {a.from_status} → {a.to_status}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           </div>
         )}

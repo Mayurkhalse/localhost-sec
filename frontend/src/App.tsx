@@ -18,6 +18,8 @@ import { TerminalCLI } from './components/TerminalCLI';
 
 import { 
   fetchExperimentReport, 
+  fetchPlatformOverview,
+  fetchReadinessHealth,
   fetchTrainingStatus, 
   startSimulation, 
   stopSimulation, 
@@ -55,9 +57,20 @@ export const App: React.FC = () => {
   // Policy & AI
   const [enforcedPolicy, setEnforcedPolicy] = useState<EnforcedPolicy | undefined>();
   const [report, setReport] = useState<ExperimentReport | null>(null);
+  const [readyHealth, setReadyHealth] = useState<{ status: string; database: string; redis: string } | null>(null);
+  const [platformOverview, setPlatformOverview] = useState<{
+    simulations: { total: number; running: number };
+    cyber_ranges: { total: number; active: number };
+    aegis: { detections: number; open_incidents: number };
+    approvals: { pending: number };
+    executions: { total: number; executed: number };
+    ai_reasoning: { provider: string; model: string; operating_state: string };
+  } | null>(null);
 
   // Load initial report from backend
   useEffect(() => {
+    fetchReadinessHealth().then(setReadyHealth).catch(() => {});
+    fetchPlatformOverview().then(setPlatformOverview).catch(() => {});
     fetchExperimentReport('exp-live')
       .then((data) => {
         setReport(data);
@@ -214,6 +227,29 @@ export const App: React.FC = () => {
           <main className="p-8 space-y-8 max-w-7xl pb-24">
             {currentTab === 'overview' && (
               <>
+                {/* 0. Unified Platform Health & Cross-Domain Operations Summary */}
+                <div className="bg-white border border-slate-200 rounded-lg p-4 shadow-2xs flex flex-wrap items-center justify-between gap-4 text-xs">
+                  <div className="flex items-center gap-3">
+                    <span className="font-bold text-slate-900">Platform Status:</span>
+                    <span className={`px-2 py-0.5 rounded font-semibold ${readyHealth?.database === 'ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                      DB: {readyHealth?.database || 'checking'}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded font-semibold ${readyHealth?.redis === 'ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                      Redis: {readyHealth?.redis || 'checking'}
+                    </span>
+                  </div>
+                  {platformOverview && (
+                    <div className="flex flex-wrap items-center gap-4 text-slate-600 font-mono text-[11px]">
+                      <span>Sims: {platformOverview.simulations.total}</span>
+                      <span>Ranges: {platformOverview.cyber_ranges.active}/{platformOverview.cyber_ranges.total}</span>
+                      <span>Incidents: {platformOverview.aegis.open_incidents}</span>
+                      <span>Pending Approvals: {platformOverview.approvals.pending}</span>
+                      <span>Executions: {platformOverview.executions.executed}/{platformOverview.executions.total}</span>
+                      <span>AI: {platformOverview.ai_reasoning.model} ({platformOverview.ai_reasoning.operating_state})</span>
+                    </div>
+                  )}
+                </div>
+
                 {/* 1. Top KPI Summary Cards */}
                 <MetricsCards 
                   adaptiveAvailability={adaptiveAvail}

@@ -282,3 +282,61 @@ export async function submitAIFeedback(reasoningId: string, helpful: boolean, ac
   return res.json();
 }
 
+// ============================================================================
+// Sprint 05: Unified Platform Operations & Observability
+// ============================================================================
+
+export async function fetchReadinessHealth() {
+  const res = await fetch(`${API_BASE}/health/ready`);
+  return res.json();
+}
+
+export async function fetchDetailedHealth() {
+  const hdrs = authHeaders();
+  const res = await fetch(`${API_BASE}/health/detailed`, { headers: hdrs });
+  if (res.status === 401 && hdrs.Authorization) setAuthToken(null);
+  if (!res.ok) throw new Error('Failed to fetch detailed health');
+  return res.json();
+}
+
+export async function fetchPlatformOverview() {
+  const hdrs = authHeaders();
+  const res = await fetch(`${API_BASE}/platform/overview`, { headers: hdrs });
+  if (res.status === 401 && hdrs.Authorization) setAuthToken(null);
+  if (!res.ok) throw new Error('Failed to fetch platform overview');
+  return res.json();
+}
+
+export async function fetchSimulationsList() {
+  const res = await fetch('/api/simulations');
+  if (!res.ok) throw new Error('Failed to fetch simulations');
+  return res.json();
+}
+
+export async function syncSimulationToAegis(runId: string) {
+  const res = await fetch(`${API_BASE}/platform/simulations/${runId}/sync-aegis`, {
+    method: 'POST',
+    headers: authHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to sync simulation to AEGIS' }));
+    throw new Error(err.detail || 'Failed to sync simulation to AEGIS');
+  }
+  return res.json();
+}
+
+export async function fetchPlatformExecutions(limit = 20, offset = 0, state?: string) {
+  const qs = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (state) qs.set('state', state);
+  const res = await fetch(`${API_BASE}/platform/executions?${qs.toString()}`, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Failed to fetch defense executions');
+  return res.json();
+}
+
+export async function fetchPlatformAudit(limit = 30, offset = 0) {
+  const qs = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  const res = await fetch(`${API_BASE}/platform/audit?${qs.toString()}`, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Failed to fetch audit logs');
+  return res.json();
+}
+

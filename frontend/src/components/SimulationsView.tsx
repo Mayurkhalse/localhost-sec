@@ -1,19 +1,60 @@
-import React, { useState } from 'react';
-import { Shield, Server, Database, Globe, Network, Cpu, Lock, AlertTriangle, CheckCircle2 } from 'lucide-react';
-import { NodeState } from '../types';
+import React, { useEffect, useState } from 'react';
+import { Shield, Server, Database, Globe, Network, Cpu, Lock, CheckCircle2, RefreshCw, Send } from 'lucide-react';
+import { fetchSimulationsList, syncSimulationToAegis } from '../services/api';
+
+interface SimulationRunRow {
+  run_id: string;
+  environment_id: string;
+  experiment_mode: string;
+  scenario_id: string;
+  ground_truth_technique_id: string;
+  status: string;
+  started_at?: string;
+}
 
 interface SimulationsViewProps {
   currentStep: number;
   simTime: number;
-  activeIncidents?: string[];
 }
 
 export const SimulationsView: React.FC<SimulationsViewProps> = ({
   currentStep,
   simTime,
-  activeIncidents = ['T1499', 'T1110']
 }) => {
   const [selectedNode, setSelectedNode] = useState<string | null>('edge_gateway');
+  const [runs, setRuns] = useState<SimulationRunRow[]>([]);
+  const [loadingRuns, setLoadingRuns] = useState<boolean>(false);
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
+  const [syncErr, setSyncErr] = useState<string | null>(null);
+
+  async function loadRuns() {
+    setLoadingRuns(true);
+    try {
+      const data = await fetchSimulationsList();
+      setRuns(Array.isArray(data) ? data : data.simulations || []);
+    } catch {
+      // Backend offline or empty
+    } finally {
+      setLoadingRuns(false);
+    }
+  }
+
+  useEffect(() => {
+    loadRuns();
+  }, []);
+
+  async function handleSyncToAegis(runId: string) {
+    setSyncMsg(null);
+    setSyncErr(null);
+    try {
+      const res = await syncSimulationToAegis(runId);
+      setSyncMsg(
+        `Synced simulation ${runId.slice(0, 8)} to AEGIS (${res.detections?.length ?? 0} detections, ${res.incidents?.length ?? 0} incidents).`
+      );
+    } catch (err) {
+      setSyncErr(err instanceof Error ? err.message : 'Failed to sync simulation (sign in required)');
+    }
+  }
 
   const nodes = [
     { id: 'edge_gateway', name: 'Edge Gateway (L1)', layer: 1, type: 'edge', status: 'HEALTHY', cpu: 0.28, mem: 0.32, latency: 18, req: '480 rps', icon: Globe },
@@ -177,6 +218,70 @@ export const SimulationsView: React.FC<SimulationsViewProps> = ({
             )}
           </div>
         </div>
+      </div>
+
+      {/* Real Backend Simulation Runs (/api/simulations) + Workflow A Sync to AEGIS */}
+      <div className="bg-white border border-slate-200 rounded-lg p-6 shadow-2xs space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">Persisted Simulation Runs (PostgreSQL)</h3>
+            <p className="text-xs text-slate-500">
+              Domain A runs from <code className="font-mono">/api/simulations</code> · bridge outcomes into AEGIS (Workflow A)
+            </p>
+          </div>
+          <button
+            onClick={loadRuns}
+            disabled={loadingRuns}
+            className="px-3 py-1.5 rounded border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingRuns ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
+
+        {syncMsg && <div className="p-2.5 rounded bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">{syncMsg}</div>}
+        {syncErr && <div className="p-2.5 rounded bg-red-50 border border-red-200 text-xs text-red-700">{syncErr}</div>}
+
+        {runs.length === 0 ? (
+          <div className="text-xs text-slate-400">No persisted simulation runs found. Start a simulation to record runs.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="border-b border-slate-200 text-[10px] uppercase text-slate-400">
+                  <th className="py-2 pr-3">Run ID</th>
+                  <th className="py-2 pr-3">Env</th>
+                  <th className="py-2 pr-3">Scenario</th>
+                  <th className="py-2 pr-3">Technique</th>
+                  <th className="py-2 pr-3">Status</th>
+                  <th className="py-2 text-right">AEGIS Bridge</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {runs.slice(0, 10).map((r) => (
+                  <tr key={r.run_id}>
+                    <td className="py-2 pr-3 font-mono text-slate-700">{r.run_id.slice(0, 8)}</td>
+                    <td className="py-2 pr-3 font-semibold text-slate-800">{r.environment_id}</td>
+                    <td className="py-2 pr-3 text-slate-600">{r.scenario_id}</td>
+                    <td className="py-2 pr-3 font-mono text-slate-700">{r.ground_truth_technique_id}</td>
+                    <td className="py-2 pr-3">
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">{r.status}</span>
+                    </td>
+                    <td className="py-2 text-right">
+                      <button
+                        onClick={() => handleSyncToAegis(r.run_id)}
+                        className="px-2.5 py-1 rounded bg-slate-900 text-white text-[11px] font-semibold hover:bg-slate-800 inline-flex items-center gap-1"
+                      >
+                        <Send className="w-3 h-3" />
+                        Sync to AEGIS
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

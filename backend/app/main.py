@@ -50,6 +50,7 @@ from backend.app.api.routes_aegis import router as router_aegis
 from backend.app.api.routes_approvals import router as router_approvals
 
 from backend.app.api.routes_ai import router as router_ai
+from backend.app.api.routes_intelligence import router as router_intelligence
 from backend.app.api.routes_platform import router as router_platform
 from backend.app.api.websocket_handler import ws_manager
 from backend.app.auth.security import AuthenticatedUser, require_permission
@@ -150,6 +151,7 @@ app.include_router(router_aegis)
 app.include_router(router_approvals)
 
 app.include_router(router_ai)
+app.include_router(router_intelligence)
 app.include_router(router_platform)
 
 

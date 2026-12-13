@@ -9,6 +9,7 @@ import random
 import re
 import threading
 import time
+import uuid
 from enum import Enum
 from typing import Any, Dict, Optional
 
@@ -293,6 +294,7 @@ class GemmaProvider(AIModelProvider):
                         model=self.config.model,
                         latency_ms=latency_ms,
                         token_usage=usage,
+                        request_id=str(uuid.uuid4()),
                     )
                 except httpx.TimeoutException as exc:
                     dt_ms = round((time.monotonic() - t0) * 1000.0, 2)
@@ -453,3 +455,9 @@ class GemmaProvider(AIModelProvider):
     def close(self) -> None:
         if self._owns_client:
             self._client.close()
+
+
+def build_provider(config: Optional[AISecurityConfig] = None) -> AIModelProvider:
+    """Configuration-driven provider factory (keeps reasoning engine decoupled from transport)."""
+    cfg = config or AISecurityConfig.from_env()
+    return GemmaProvider(config=cfg)

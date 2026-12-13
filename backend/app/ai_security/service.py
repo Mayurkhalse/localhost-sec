@@ -15,7 +15,7 @@ from backend.app.ai_security.audit import (
 from backend.app.ai_security.config import AISecurityConfig
 from backend.app.ai_security.context_builder import SecurityContextBuilder
 from backend.app.ai_security.defense_recommender import submit_recommendation_to_defense_pipeline
-from backend.app.ai_security.gemma_provider import GemmaProvider
+from backend.app.ai_security.gemma_provider import build_provider
 from backend.app.ai_security.provider import AIModelProvider
 from backend.app.ai_security.reasoning_engine import AISecurityReasoningEngine
 from backend.app.ai_security.schemas import (
@@ -36,7 +36,7 @@ class AISecurityService:
         context_builder: Optional[SecurityContextBuilder] = None,
     ) -> None:
         self.config = config or AISecurityConfig.from_env()
-        self.provider = provider or GemmaProvider(config=self.config)
+        self.provider = provider or build_provider(config=self.config)
         self.context_builder = context_builder or SecurityContextBuilder()
         self.engine = AISecurityReasoningEngine(provider=self.provider, config=self.config)
 

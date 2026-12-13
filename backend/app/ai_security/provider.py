@@ -2,8 +2,10 @@
 Abstract AI Model Provider Interface for Domain C.
 """
 
+import asyncio
 from abc import ABC, abstractmethod
-from typing import Dict
+from datetime import datetime, timezone
+from typing import Dict, Optional
 
 from pydantic import BaseModel, Field
 
@@ -16,6 +18,10 @@ class ProviderGenerationResult(BaseModel):
     model: str
     latency_ms: float
     token_usage: Dict[str, int] = Field(default_factory=dict)
+    execution_classification: str = "AI_INFERENCE"
+    request_id: Optional[str] = None
+    error_classification: Optional[str] = None
+    timestamp: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
 class AIModelProvider(ABC):
@@ -26,6 +32,12 @@ class AIModelProvider(ABC):
         self, system_instruction: str, user_prompt: str, max_output_tokens: int = 1024
     ) -> ProviderGenerationResult:
         """Executes inference and returns raw model text + latency/token metadata."""
+
+    async def agenerate(
+        self, system_instruction: str, user_prompt: str, max_output_tokens: int = 1024
+    ) -> ProviderGenerationResult:
+        """Asynchronous inference wrapper preserving provider independence."""
+        return await asyncio.to_thread(self.generate, system_instruction, user_prompt, max_output_tokens)
 
     @abstractmethod
     def health_check(self) -> ProviderHealthStatus:

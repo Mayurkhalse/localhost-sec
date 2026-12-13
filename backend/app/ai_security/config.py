@@ -7,6 +7,10 @@ import os
 from dataclasses import dataclass, field
 from dotenv import load_dotenv
 
+from backend.app.ai_security.exceptions import AIConfigurationError
+
+SUPPORTED_PROVIDERS = ("gemini", "gemma_local", "openai_compat")
+
 
 def _env_bool(name: str, default: bool) -> bool:
     raw = os.getenv(name)
@@ -38,6 +42,10 @@ class AISecurityConfig:
     fallback_enabled: bool = True
 
     def __post_init__(self) -> None:
+        if self.provider not in SUPPORTED_PROVIDERS:
+            raise AIConfigurationError(
+                f"Unsupported AI provider '{self.provider}'. Supported: {', '.join(SUPPORTED_PROVIDERS)}"
+            )
         if not self.base_url:
             default_url = (
                 "http://127.0.0.1:11434"

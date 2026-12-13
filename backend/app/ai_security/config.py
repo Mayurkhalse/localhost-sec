@@ -31,10 +31,10 @@ class AISecurityConfig:
     model: str = "gemma-4-26b-a4b-it"
     api_key: str = field(default="", repr=False)
     base_url: str = ""
-    timeout_s: float = 60.0
+    timeout_s: float = 90.0
     connect_timeout_s: float = 5.0
     max_retries: int = 2
-    retry_deadline_s: float = 90.0
+    retry_deadline_s: float = 150.0
     max_concurrent: int = 4
     circuit_failure_threshold: int = 3
     circuit_recovery_s: float = 30.0
@@ -70,10 +70,10 @@ class AISecurityConfig:
             model=(os.getenv("BASTIONX_AI_MODEL") or default_model).strip(),
             api_key=clean_key,
             base_url=(os.getenv("BASTIONX_AI_BASE_URL") or default_url).strip().rstrip("/"),
-            timeout_s=max(1.0, float(os.getenv("BASTIONX_AI_TIMEOUT", "60.0"))),
+            timeout_s=max(1.0, float(os.getenv("BASTIONX_AI_TIMEOUT", "90.0"))),
             connect_timeout_s=max(1.0, float(os.getenv("BASTIONX_AI_CONNECT_TIMEOUT", "5.0"))),
             max_retries=max(0, min(5, int(os.getenv("BASTIONX_AI_MAX_RETRIES", "2")))),
-            retry_deadline_s=max(1.0, float(os.getenv("BASTIONX_AI_RETRY_DEADLINE", "90.0"))),
+            retry_deadline_s=max(1.0, float(os.getenv("BASTIONX_AI_RETRY_DEADLINE", "150.0"))),
             max_concurrent=max(1, min(32, int(os.getenv("BASTIONX_AI_MAX_CONCURRENT", "4")))),
             circuit_failure_threshold=max(1, int(os.getenv("BASTIONX_AI_CB_THRESHOLD", "3"))),
             circuit_recovery_s=max(1.0, float(os.getenv("BASTIONX_AI_CB_RECOVERY_S", "30.0"))),

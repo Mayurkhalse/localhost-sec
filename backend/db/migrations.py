@@ -86,6 +86,22 @@ def _migration_004_sprint_04_ai_reasoning_tables(engine: Engine) -> None:
         )
 
 
+def _migration_005_sprint_07_threat_hunting_tables(engine: Engine) -> None:
+    """Creates Sprint 07 threat hunting, behavioral anomaly, attack graph, and investigation indexes."""
+    with engine.begin() as conn:
+        conn.execute(text("CREATE INDEX IF NOT EXISTS idx_hunt_scope_time ON hunt_records (scope_id, created_at)"))
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS idx_anomaly_scope_entity ON anomaly_records (scope_id, entity, detected_at)"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS idx_investigation_scope_status ON investigation_records (scope_id, status)"
+            )
+        )
+
+
 MIGRATIONS: List[Tuple[str, str, Callable[[Engine], None]]] = [
     (
         "001_nullable_evaluation_metrics",
@@ -106,6 +122,11 @@ MIGRATIONS: List[Tuple[str, str, Callable[[Engine], None]]] = [
         "004_sprint_04_ai_reasoning_tables",
         "Add Sprint 04 AI reasoning audit indexes",
         _migration_004_sprint_04_ai_reasoning_tables,
+    ),
+    (
+        "005_sprint_07_threat_hunting_tables",
+        "Add Sprint 07 threat hunting, anomaly, and investigation indexes",
+        _migration_005_sprint_07_threat_hunting_tables,
     ),
 ]
 

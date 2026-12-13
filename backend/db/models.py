@@ -548,6 +548,167 @@ class AIReasoningFeedback(Base):
 
 
 # ============================================================================
+# DOMAIN 6: SPRINT 07 THREAT HUNTING, ANOMALIES, ATTACK GRAPH & INVESTIGATIONS
+# ============================================================================
+
+
+class HuntRecord(Base):
+    __tablename__ = "hunt_records"
+
+    hunt_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    hunt_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    scope_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    initiated_by: Mapped[str] = mapped_column(String(128), nullable=False)
+    query_spec: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    data_sources: Mapped[List[str]] = mapped_column(JSON, default=list, nullable=False)
+    lookback_hours: Mapped[int] = mapped_column(Integer, default=24, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="CREATED", nullable=False)
+    match_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    confidence: Mapped[float] = mapped_column(Numeric(5, 4), default=0.0, nullable=False)
+    mitre_techniques: Mapped[List[str]] = mapped_column(JSON, default=list, nullable=False)
+    related_incident_ids: Mapped[List[str]] = mapped_column(JSON, default=list, nullable=False)
+    duration_ms: Mapped[float] = mapped_column(Numeric(10, 2), default=0.0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+    executed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class HuntResultRecord(Base):
+    __tablename__ = "hunt_results"
+
+    result_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    hunt_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("hunt_records.hunt_id", ondelete="CASCADE"), nullable=False
+    )
+    evidence_ref: Mapped[str] = mapped_column(String(128), nullable=False)
+    source_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    entity: Mapped[str] = mapped_column(String(128), nullable=False)
+    technique_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    confidence: Mapped[float] = mapped_column(Numeric(5, 4), default=0.0, nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    raw_evidence: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class BehavioralBaseline(Base):
+    __tablename__ = "behavioral_baselines"
+
+    baseline_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    scope_id: Mapped[str] = mapped_column(String(128), default="default", nullable=False)
+    entity: Mapped[str] = mapped_column(String(128), nullable=False)
+    metric_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    sample_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    mean_value: Mapped[float] = mapped_column(Numeric(14, 4), default=0.0, nullable=False)
+    m2_value: Mapped[float] = mapped_column(Numeric(18, 4), default=0.0, nullable=False)
+    baseline_version: Mapped[str] = mapped_column(String(32), default="behav-v1", nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class AnomalyRecord(Base):
+    __tablename__ = "anomaly_records"
+
+    anomaly_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    scope_id: Mapped[str] = mapped_column(String(128), default="default", nullable=False)
+    entity: Mapped[str] = mapped_column(String(128), nullable=False)
+    metric_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    observation_window_s: Mapped[int] = mapped_column(Integer, default=300, nullable=False)
+    baseline_value: Mapped[float] = mapped_column(Numeric(14, 4), nullable=False)
+    observed_value: Mapped[float] = mapped_column(Numeric(14, 4), nullable=False)
+    deviation_score: Mapped[float] = mapped_column(Numeric(8, 4), nullable=False)
+    confidence: Mapped[float] = mapped_column(Numeric(5, 4), nullable=False)
+    severity: Mapped[str] = mapped_column(String(16), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    supporting_events: Mapped[List[str]] = mapped_column(JSON, default=list, nullable=False)
+    baseline_version: Mapped[str] = mapped_column(String(32), default="behav-v1", nullable=False)
+    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class AttackGraphMetadata(Base):
+    __tablename__ = "attack_graph_metadata"
+
+    graph_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    scope_id: Mapped[str] = mapped_column(String(128), default="default", nullable=False)
+    incident_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("security_incidents.incident_id", ondelete="SET NULL"), nullable=True
+    )
+    node_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    edge_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    neo4j_backed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    degraded: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    build_latency_ms: Mapped[float] = mapped_column(Numeric(10, 2), default=0.0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class InvestigationRecord(Base):
+    __tablename__ = "investigation_records"
+
+    investigation_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    scope_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    incident_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("security_incidents.incident_id", ondelete="SET NULL"), nullable=True
+    )
+    target_entity: Mapped[str] = mapped_column(String(128), nullable=False)
+    initiated_by: Mapped[str] = mapped_column(String(128), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="OPEN", nullable=False)
+    authoritative_severity: Mapped[str] = mapped_column(String(16), default="medium", nullable=False)
+    risk_score: Mapped[float] = mapped_column(Numeric(6, 2), default=0.0, nullable=False)
+    attack_stages: Mapped[List[str]] = mapped_column(JSON, default=list, nullable=False)
+    report_payload: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class InvestigationEvidence(Base):
+    __tablename__ = "investigation_evidence"
+
+    item_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("investigation_records.investigation_id", ondelete="CASCADE"), nullable=False
+    )
+    category: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_ref: Mapped[str] = mapped_column(String(128), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    confidence: Mapped[float] = mapped_column(Numeric(5, 4), default=0.0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class InvestigationAuditRecord(Base):
+    __tablename__ = "investigation_audit_records"
+
+    audit_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("investigation_records.investigation_id", ondelete="CASCADE"), nullable=False
+    )
+    actor: Mapped[str] = mapped_column(String(128), nullable=False)
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    detail: Mapped[str] = mapped_column(Text, nullable=False)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class AdaptiveDefenseRecommendation(Base):
+    __tablename__ = "adaptive_defense_recommendations"
+
+    recommendation_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    investigation_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("investigation_records.investigation_id", ondelete="SET NULL"), nullable=True
+    )
+    incident_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("security_incidents.incident_id", ondelete="SET NULL"), nullable=True
+    )
+    proposed_action: Mapped[Dict[str, int]] = mapped_column(JSON, default=dict, nullable=False)
+    confidence: Mapped[float] = mapped_column(Numeric(5, 4), nullable=False)
+    false_positive_risk: Mapped[str] = mapped_column(String(16), nullable=False)
+    reversibility: Mapped[str] = mapped_column(String(32), nullable=False)
+    ddps_allowed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    requires_human_approval: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    approval_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("action_approvals.approval_id", ondelete="SET NULL"), nullable=True
+    )
+    rationale: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+# ============================================================================
 # PERFORMANCE INDEXES
 # ============================================================================
 
@@ -557,3 +718,6 @@ Index("idx_telemetry_run_node", TelemetryMetric.run_id, TelemetryMetric.node_id,
 Index("idx_eval_tech_env", EvaluationResult.technique_id, EvaluationResult.environment_id)
 Index("idx_approval_status_exp", ActionApproval.status, ActionApproval.expires_at)
 Index("idx_incident_corr_key", SecurityIncident.correlation_key)
+Index("idx_hunt_scope_time", HuntRecord.scope_id, HuntRecord.created_at)
+Index("idx_anomaly_scope_entity", AnomalyRecord.scope_id, AnomalyRecord.entity, AnomalyRecord.detected_at)
+Index("idx_investigation_scope_status", InvestigationRecord.scope_id, InvestigationRecord.status)

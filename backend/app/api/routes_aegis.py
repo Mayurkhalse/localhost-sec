@@ -9,6 +9,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from backend.app.aegis.adaptive_defense import adaptive_defense_service
+from backend.app.aegis.behavioral_detection import behavioral_engine
 from backend.app.aegis.correlation_engine import IncidentStatus, correlation_engine
 from backend.app.aegis.defense_state_machine import defense_state_machine
 from backend.app.aegis.detection_engine import detection_engine
@@ -164,3 +166,75 @@ def propose_defense(
         require_human_approval=req.require_human_approval,
         approval_ttl_seconds=req.approval_ttl_seconds,
     )
+
+
+class EvaluateAnomalyRequest(BaseModel):
+    scope_id: str = Field("default", max_length=128)
+    entity: str = Field(..., min_length=1, max_length=128)
+    metric_name: str = Field(..., min_length=1, max_length=64)
+    observed_value: Any
+    event_id: Optional[str] = Field(default=None, max_length=128)
+
+
+class AdaptiveRecommendRequest(BaseModel):
+    incident_id: Optional[str] = Field(default=None, max_length=64)
+    investigation_id: Optional[str] = Field(default=None, max_length=64)
+    range_id: Optional[str] = Field(default=None, max_length=64)
+    submit_for_approval: bool = True
+
+
+@router.post("/anomalies/evaluate")
+def evaluate_behavioral_anomaly(
+    req: EvaluateAnomalyRequest,
+    db: Session = Depends(get_db),
+    _: AuthenticatedUser = Depends(require_permission("defense:propose")),
+) -> Dict[str, Any]:
+    return behavioral_engine.evaluate_metric(
+        db=db,
+        scope_id=req.scope_id,
+        entity=req.entity,
+        metric_name=req.metric_name,
+        observed_value=req.observed_value,
+        event_id=req.event_id,
+    ).model_dump()
+
+
+@router.get("/anomalies")
+def list_behavioral_anomalies(
+    scope_id: Optional[str] = Query(None, max_length=128),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    _: AuthenticatedUser = Depends(require_permission("incidents:view")),
+) -> List[Dict[str, Any]]:
+    return behavioral_engine.list_anomalies(db, scope_id=scope_id, limit=limit, offset=offset)
+
+
+@router.post("/adaptive-defense/recommend")
+def recommend_adaptive_defense(
+    req: AdaptiveRecommendRequest,
+    db: Session = Depends(get_db),
+    _: AuthenticatedUser = Depends(require_permission("defense:propose")),
+) -> Dict[str, Any]:
+    try:
+        return adaptive_defense_service.recommend_and_propose(
+            db=db,
+            incident_id=req.incident_id,
+            investigation_id=req.investigation_id,
+            range_id=req.range_id,
+            submit_for_approval=req.submit_for_approval,
+        ).model_dump()
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/adaptive-defense/recommendations")
+def list_adaptive_defense_recommendations(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    _: AuthenticatedUser = Depends(require_permission("incidents:view")),
+) -> List[Dict[str, Any]]:
+    return adaptive_defense_service.list_recommendations(db, limit=limit, offset=offset)

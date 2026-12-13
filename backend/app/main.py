@@ -7,18 +7,17 @@ Compliant with Section 10 of Master Execution Specification & Hybrid Database Ar
 """
 
 import os
-
 import sys
-
+import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
-from fastapi import FastAPI, Request
-
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-
-from fastapi.responses import HTMLResponse
-
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 
 # Ensure root in sys.path
@@ -51,6 +50,10 @@ from backend.app.api.routes_aegis import router as router_aegis
 from backend.app.api.routes_approvals import router as router_approvals
 
 from backend.app.api.routes_ai import router as router_ai
+from backend.app.api.routes_platform import router as router_platform
+from backend.app.api.websocket_handler import ws_manager
+from backend.app.auth.security import AuthenticatedUser, require_permission
+from backend.db.postgres import get_db
 
 from backend.app.environments.docker_manager import docker_manager
 
@@ -111,6 +114,15 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def correlation_id_middleware(request: Request, call_next):
+    corr_id = request.headers.get("X-Correlation-ID") or str(uuid.uuid4())
+    request.state.correlation_id = corr_id
+    response = await call_next(request)
+    response.headers["X-Correlation-ID"] = corr_id
+    return response
+
+
 # Include API Routers
 
 app.include_router(router_environments)
@@ -138,6 +150,7 @@ app.include_router(router_aegis)
 app.include_router(router_approvals)
 
 app.include_router(router_ai)
+app.include_router(router_platform)
 
 
 frontend_dist_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "dist"))
@@ -174,6 +187,63 @@ def root(request: Request):
         "mitre_catalog": "/api/mitre/techniques",
         "simulations": "/api/simulations",
         "policy_metadata": "/api/v1/policy/metadata",
+    }
+
+
+@app.get("/api/v1/health/live")
+def health_live():
+    return {"status": "alive", "timestamp": datetime.now(timezone.utc).isoformat()}
+
+
+@app.get("/api/v1/health/ready")
+def health_ready(db: Session = Depends(get_db)):
+    db_ok = False
+    try:
+        db.execute(text("SELECT 1"))
+        db_ok = True
+    except Exception:
+        db_ok = False
+
+    broker_st = broker.get_status()
+    payload = {
+        "status": "ready" if db_ok else "unavailable",
+        "database": "ok" if db_ok else "error",
+        "redis": "ok" if broker_st.get("is_connected") else "degraded",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+    return JSONResponse(status_code=200 if db_ok else 503, content=payload)
+
+
+@app.get("/api/v1/health/detailed")
+def health_detailed(
+    db: Session = Depends(get_db),
+    _: AuthenticatedUser = Depends(require_permission("incidents:view")),
+):
+    from backend.app.ai_security.service import ai_security_service
+    from backend.app.cyber_range.orchestrator import cyber_range_orchestrator
+
+    db_ok = False
+    try:
+        db.execute(text("SELECT 1"))
+        db_ok = True
+    except Exception:
+        db_ok = False
+
+    ai_h = ai_security_service.provider.health_check()
+    return {
+        "status": "ok" if db_ok else "degraded",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "database": {"connected": db_ok},
+        "redis": broker.get_status(),
+        "docker": {"available": cyber_range_orchestrator.is_docker_available()},
+        "ai_provider": {
+            "provider": ai_h.provider,
+            "model": ai_h.model,
+            "operating_state": ai_h.operating_state.value,
+            "healthy": ai_h.healthy,
+            "credentials_configured": ai_h.credentials_configured,
+        },
+        "websocket": {"active_connections": len(ws_manager.active_connections)},
     }
 
 
@@ -321,7 +391,7 @@ def embedded_dashboard():
 
             const gemmaBox = document.getElementById("gemma-box");
 
-            
+
 
             function connectWS() {
 
@@ -345,7 +415,7 @@ def embedded_dashboard():
 
                         document.getElementById("env-d-avail").innerText = w.env_d_experimental.metrics.effective_availability_pct.toFixed(1) + "%";
 
-                        
+
 
                         const item = document.createElement("div");
 

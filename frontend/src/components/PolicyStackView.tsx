@@ -6,9 +6,11 @@ import {
   fetchAegisDetections,
   fetchAegisIncidents,
   fetchCurrentUser,
+  fetchMitreCoverage,
   fetchPendingApprovals,
   fetchPlatformAudit,
   fetchPlatformExecutions,
+  lookupThreatIntel,
   rejectDefenseAction,
 } from '../services/api';
 
@@ -30,10 +32,13 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
 }) => {
   const [user, setUser] = useState<{ username: string; permissions: string[] } | null>(null);
   const [detections, setDetections] = useState<Array<{ detection_id: string; technique_id: string; detector_id: string; confidence: number }>>([]);
-  const [incidents, setIncidents] = useState<Array<{ incident_id: string; technique_id: string; severity: string; status: string; summary: string }>>([]);
+  const [incidents, setIncidents] = useState<Array<{ incident_id: string; technique_id: string; severity: string; status: string; summary: string; risk_score?: number; priority_tier?: string }>>([]);
   const [approvals, setApprovals] = useState<Array<{ approval_id: string; status: string; expires_at?: string | null; proposed_action: Record<string, number> }>>([]);
   const [executions, setExecutions] = useState<Array<{ execution_id: string; state: string; ddps_approved: boolean; created_at?: string }>>([]);
   const [auditLogs, setAuditLogs] = useState<Array<{ audit_id: string; actor_username?: string | null; from_status: string; to_status: string; reason?: string | null }>>([]);
+  const [mitreCoverage, setMitreCoverage] = useState<Array<{ technique_id: string; name: string; tactic: string; coverage_status: string }>>([]);
+  const [intelQuery, setIntelQuery] = useState('198.51.100.42');
+  const [intelResult, setIntelResult] = useState<{ indicator: string; reputation: string; confidence: number; source: string; detail: string } | null>(null);
   const [decisionReason, setDecisionReason] = useState('');
   const [aegisError, setAegisError] = useState<string | null>(null);
 
@@ -41,21 +46,32 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
 
   async function refreshAegisState() {
     try {
-      const [det, inc, pend, execs, aud] = await Promise.all([
+      const [det, inc, pend, execs, aud, mitre] = await Promise.all([
         fetchAegisDetections(),
         fetchAegisIncidents(),
         fetchPendingApprovals(),
         fetchPlatformExecutions(10, 0).catch(() => []),
         fetchPlatformAudit(10, 0).catch(() => []),
+        fetchMitreCoverage().catch(() => []),
       ]);
       setDetections(det);
       setIncidents(inc);
       setApprovals(pend);
       setExecutions(execs);
       setAuditLogs(aud);
+      setMitreCoverage(mitre);
       setAegisError(null);
     } catch {
       // Unauthenticated or backend offline
+    }
+  }
+
+  async function handleIntelLookup() {
+    try {
+      const res = await lookupThreatIntel(intelQuery, intelQuery.includes('.') && !/^\d/.test(intelQuery) ? 'domain' : 'ip');
+      setIntelResult(res);
+    } catch (err) {
+      setAegisError(err instanceof Error ? err.message : 'Threat intel lookup failed');
     }
   }
 
@@ -197,6 +213,11 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
                   <div key={inc.incident_id} className="p-3 rounded border border-slate-200 text-xs">
                     <div className="font-bold text-slate-900">
                       {inc.technique_id} · {inc.severity.toUpperCase()} · {inc.status}
+                      {inc.risk_score !== undefined && (
+                        <span className="ml-2 font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                          Risk {inc.risk_score} ({inc.priority_tier})
+                        </span>
+                      )}
                     </div>
                     <div className="text-[11px] text-slate-600 mt-0.5">{inc.summary}</div>
                   </div>
@@ -277,6 +298,52 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
                     </div>
                   ))
                 )}
+              </div>
+            </div>
+
+            <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-slate-100">
+              <div className="space-y-2">
+                <div className="text-[11px] font-bold text-slate-700">Threat Intelligence Lookup</div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={intelQuery}
+                    onChange={(e) => setIntelQuery(e.target.value)}
+                    placeholder="IP, domain, or hash"
+                    className="flex-1 border border-slate-200 rounded px-2.5 py-1 text-xs font-mono"
+                  />
+                  <button
+                    onClick={handleIntelLookup}
+                    className="px-2.5 py-1 rounded bg-slate-900 text-white text-xs font-semibold"
+                  >
+                    Lookup
+                  </button>
+                </div>
+                {intelResult && (
+                  <div className="p-2 rounded bg-slate-50 border border-slate-200 text-[11px] space-y-0.5">
+                    <div className="font-bold text-slate-800">
+                      {intelResult.indicator} · {intelResult.reputation.toUpperCase()} (conf {intelResult.confidence})
+                    </div>
+                    <div className="text-slate-600">
+                      Source: {intelResult.source} · {intelResult.detail}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold text-slate-700">MITRE ATT&amp;CK Coverage ({mitreCoverage.length} techniques)</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {mitreCoverage.map((m) => (
+                    <span
+                      key={m.technique_id}
+                      className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-mono text-emerald-800"
+                      title={`${m.name} (${m.tactic})`}
+                    >
+                      {m.technique_id}
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
           </div>

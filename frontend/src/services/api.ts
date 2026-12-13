@@ -340,3 +340,26 @@ export async function fetchPlatformAudit(limit = 30, offset = 0) {
   return res.json();
 }
 
+// ============================================================================
+// Sprint 06: Advanced Detection, Threat Intelligence & MITRE Coverage
+// ============================================================================
+
+export async function lookupThreatIntel(indicator: string, indicatorType = 'ip') {
+  const qs = new URLSearchParams({ indicator, indicator_type: indicatorType });
+  const res = await fetch(`${API_BASE}/intelligence/lookup?${qs.toString()}`, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Threat intel lookup failed');
+  return res.json();
+}
+
+export async function fetchDetectionRules() {
+  const res = await fetch(`${API_BASE}/intelligence/rules`, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Failed to fetch detection rules');
+  return res.json();
+}
+
+export async function fetchMitreCoverage() {
+  const res = await fetch(`${API_BASE}/intelligence/mitre-coverage`, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Failed to fetch MITRE coverage');
+  return res.json();
+}
+

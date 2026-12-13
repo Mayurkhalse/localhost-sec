@@ -54,6 +54,8 @@ class ScopedSecurityContext(BaseModel):
     mitre_reference: Dict[str, Any] = Field(default_factory=dict)
     cyber_range_state: Optional[Dict[str, Any]] = None
     defense_history: List[Dict[str, Any]] = Field(default_factory=list)
+    risk_score: Optional[Dict[str, Any]] = None
+    intel_enrichment: List[Dict[str, Any]] = Field(default_factory=list)
     max_items_applied: int = 25
 
 
@@ -151,7 +153,34 @@ class SecurityContextBuilder:
         except ValueError:
             range_ctx = None
 
+        from backend.app.aegis.risk_scoring import risk_scorer
+        from backend.app.intelligence.service import intel_service
+
         tech_list = sorted(observed_techniques)
+        intel_items: List[Dict[str, Any]] = []
+        seen_ind: Set[str] = set()
+        for ev_item in evidence_items[: self.max_evidence_items]:
+            for key_name, ind_type in (
+                ("source_ip", "ip"),
+                ("dest_ip", "ip"),
+                ("domain", "domain"),
+                ("file_hash", "hash"),
+            ):
+                val = ev_item.raw_fields.get(key_name)
+                if isinstance(val, str) and val.strip() and val.strip().lower() not in seen_ind:
+                    seen_ind.add(val.strip().lower())
+                    intel_items.append(intel_service.lookup(val.strip(), ind_type).model_dump())
+
+        max_intel_conf = max((float(i.get("confidence", 0.0)) for i in intel_items), default=0.0)
+        risk = risk_scorer.score_incident(
+            severity=incident.severity,
+            confidence=0.9,
+            detection_count=max(1, int(incident.detection_count)),
+            distinct_techniques=max(1, len(tech_list)),
+            target_service=incident.target_service,
+            intel_confidence=max_intel_conf,
+        )
+
         return ScopedSecurityContext(
             incident_id=str(incident.incident_id),
             source_id=incident.source_id,
@@ -164,5 +193,7 @@ class SecurityContextBuilder:
             mitre_reference=get_mitre_context(tech_list),
             cyber_range_state=range_ctx,
             defense_history=defense_history,
+            risk_score=risk.model_dump(),
+            intel_enrichment=intel_items,
             max_items_applied=self.max_evidence_items,
         )

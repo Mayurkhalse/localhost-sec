@@ -70,6 +70,10 @@ def build_reasoning_prompt(context: ScopedSecurityContext) -> Tuple[str, str, Li
         payload["cyber_range_state"] = context.cyber_range_state
     if context.defense_history:
         payload["defense_history"] = context.defense_history
+    if context.risk_score:
+        payload["risk_score"] = context.risk_score
+    if context.intel_enrichment:
+        payload["intel_enrichment"] = context.intel_enrichment
     if injection_flags:
         payload["injection_warnings"] = injection_flags
 

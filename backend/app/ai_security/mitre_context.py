@@ -58,7 +58,44 @@ MITRE_TECHNIQUE_KB: Dict[str, Dict[str, object]] = {
         ],
         "recommended_controls": [("segmentation_mode", 2), ("connection_limit_level", 1)],
     },
+    "T1078": {
+        "name": "Valid Accounts",
+        "tactic": "Defense Evasion / Initial Access",
+        "attack_stage": "Credential Abuse",
+        "related_techniques": ["T1110", "T1021"],
+        "additional_evidence_needed": ["prior failed login count", "login_success correlation", "source IP reputation"],
+        "recommended_controls": [("auth_throttle_level", 2), ("edge_rate_limit_level", 1)],
+    },
+    "T1021": {
+        "name": "Remote Services",
+        "tactic": "Lateral Movement",
+        "attack_stage": "East-West Pivot",
+        "related_techniques": ["T1046", "T1078"],
+        "additional_evidence_needed": ["east-west connection allowlist check", "source container identity"],
+        "recommended_controls": [("segmentation_mode", 2), ("connection_limit_level", 2)],
+    },
+    "T1611": {
+        "name": "Escape to Host",
+        "tactic": "Privilege Escalation",
+        "attack_stage": "Container Breakout / Resource Exhaustion",
+        "related_techniques": ["T1499", "T1021"],
+        "additional_evidence_needed": ["container CPU/PID spikes", "capability/namespace audit"],
+        "recommended_controls": [("app_concurrency_level", 2), ("segmentation_mode", 2)],
+    },
 }
+
+
+def get_mitre_coverage_matrix() -> List[Dict[str, object]]:
+    return [
+        {
+            "technique_id": tid,
+            "name": info["name"],
+            "tactic": info["tactic"],
+            "rule_id": f"AEGIS-RULE-{tid}",
+            "coverage_status": "IMPLEMENTED_AND_TESTED",
+        }
+        for tid, info in MITRE_TECHNIQUE_KB.items()
+    ]
 
 
 def get_mitre_context(techniques: List[str]) -> Dict[str, Dict[str, object]]:

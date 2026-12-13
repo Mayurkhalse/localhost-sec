@@ -4,7 +4,8 @@ Coordinates prompt construction, provider inference, strict schema parsing,
 evidence-grounding validation, threat assessment, and explicit offline fallback.
 """
 
-from typing import Optional, Tuple
+import time
+from typing import Dict, Optional, Tuple
 
 from backend.app.ai_security.config import AISecurityConfig
 from backend.app.ai_security.context_builder import ScopedSecurityContext
@@ -28,6 +29,7 @@ class AISecurityReasoningEngine:
     def __init__(self, provider: AIModelProvider, config: Optional[AISecurityConfig] = None) -> None:
         self.provider = provider
         self.config = config or AISecurityConfig.from_env()
+        self.last_stage_timings: Dict[str, float] = {}
 
     def reason(
         self,
@@ -46,14 +48,21 @@ class AISecurityReasoningEngine:
             )
             return fb, "AI reasoning disabled"
 
+        t_total0 = time.monotonic()
+        t0 = time.monotonic()
         sys_instr, user_prompt, injection_flags = build_reasoning_prompt(context)
+        prompt_ms = round((time.monotonic() - t0) * 1000.0, 3)
 
         try:
+            t1 = time.monotonic()
             gen = self.provider.generate(
                 system_instruction=sys_instr,
                 user_prompt=user_prompt,
                 max_output_tokens=self.config.max_output_tokens,
             )
+            provider_ms = round((time.monotonic() - t1) * 1000.0, 2)
+
+            t2 = time.monotonic()
             parsed = parse_model_response(
                 raw_text=gen.raw_text,
                 incident_id=context.incident_id,
@@ -62,7 +71,12 @@ class AISecurityReasoningEngine:
                 latency_ms=gen.latency_ms,
                 token_usage=gen.token_usage,
             )
+            parse_ms = round((time.monotonic() - t2) * 1000.0, 3)
+
+            t3 = time.monotonic()
             validated, warnings = validate_evidence_grounding(parsed, context, strict=strict_evidence)
+            ev_ms = round((time.monotonic() - t3) * 1000.0, 3)
+
             if injection_flags:
                 validated.uncertainties = list(
                     dict.fromkeys(
@@ -72,7 +86,17 @@ class AISecurityReasoningEngine:
                         ]
                     )
                 )
+            t4 = time.monotonic()
             assessed = apply_threat_assessment(validated, context, unverified_warnings=len(warnings))
+            assess_ms = round((time.monotonic() - t4) * 1000.0, 3)
+            self.last_stage_timings = {
+                "prompt_build_ms": prompt_ms,
+                "provider_ms": provider_ms,
+                "parse_ms": parse_ms,
+                "evidence_validation_ms": ev_ms,
+                "threat_assessment_ms": assess_ms,
+                "total_ms": round((time.monotonic() - t_total0) * 1000.0, 2),
+            }
             return assessed, None
         except (ProviderTimeoutError, ProviderUnavailableError, MalformedModelOutputError) as exc:
             if not self.config.fallback_enabled:

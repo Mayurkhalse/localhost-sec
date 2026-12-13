@@ -7,10 +7,11 @@ using independent bounded per-client asyncio.Queues backed by Redis Pub/Sub.
 import asyncio
 import logging
 from datetime import datetime, timezone
-from typing import Set
+from typing import Optional, Set
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from backend.app.auth.security import decode_access_token, permissions_for_roles
 from backend.app.telemetry.redis_broker import broker
 
 router = APIRouter(tags=["WebSockets"])
@@ -36,37 +37,51 @@ class ConnectionManager:
 ws_manager = ConnectionManager()
 
 
-@router.websocket("/ws/v1/experiments/{experiment_id}")
-async def websocket_experiment_telemetry(websocket: WebSocket, experiment_id: str) -> None:
-    """
-    Real-time WebSocket endpoint streaming:
-    - environment.telemetry
-    - rl.training_metrics
-    - ddps.actions
-    - experiment.completed
-    - training_* / simulation_* lifecycle events
-    """
+def _extract_ws_token(websocket: WebSocket) -> Optional[str]:
+    q_tok = websocket.query_params.get("token")
+    if q_tok:
+        return q_tok.strip()
+    auth_hdr = websocket.headers.get("authorization", "")
+    if auth_hdr.lower().startswith("bearer "):
+        return auth_hdr[7:].strip()
+    return None
+
+
+def _authorize_ws(websocket: WebSocket, required_permission: str = "telemetry:view") -> Optional[str]:
+    token = _extract_ws_token(websocket)
+    if not token:
+        return None
+    try:
+        claims = decode_access_token(token)
+        raw_roles = claims.get("roles")
+        roles = [str(r) for r in raw_roles] if isinstance(raw_roles, list) else []
+        perms = permissions_for_roles(roles)
+        if required_permission not in perms:
+            return None
+        return str(claims.get("sub") or "authenticated")
+    except Exception:
+        return None
+
+
+async def _stream_subscription(websocket: WebSocket, experiment_id: Optional[str], stream_label: str) -> None:
     await ws_manager.connect(websocket)
     subscription = broker.register_client(experiment_id=experiment_id)
     lazy_init = broker._subscriber_task is None or broker._subscriber_task.done()
 
     try:
-        # Ensure async subscriber is initialized if app was launched without lifespan (e.g. TestClient)
         if lazy_init:
             await broker.initialize_async(loop=asyncio.get_running_loop())
 
-        # Send immediate handshake with broker mode metadata
         await websocket.send_json(
             {
                 "event_type": "websocket.connected",
-                "experiment_id": experiment_id,
+                "experiment_id": experiment_id or "platform",
                 "client_id": subscription.client_id,
                 "degraded_mode": broker.degraded_mode,
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             }
         )
 
-        # Stream exclusively from this client's independent bounded queue
         while True:
             event = await subscription.queue.get()
             await websocket.send_json(event)
@@ -76,9 +91,32 @@ async def websocket_experiment_telemetry(websocket: WebSocket, experiment_id: st
     except asyncio.CancelledError:
         raise
     except Exception as exc:
-        logger.debug("WebSocket stream terminated for %s: %s", experiment_id, exc)
+        logger.debug("WebSocket stream terminated for %s: %s", stream_label, exc)
     finally:
         broker.unregister_client(subscription)
         ws_manager.disconnect(websocket)
         if lazy_init and not ws_manager.active_connections:
             await broker.shutdown_async()
+
+
+@router.websocket("/ws/v1/experiments/{experiment_id}")
+async def websocket_experiment_telemetry(websocket: WebSocket, experiment_id: str) -> None:
+    """
+    Real-time WebSocket endpoint streaming simulation & training telemetry.
+    Validates JWT + telemetry:view when credentials are supplied.
+    """
+    if _extract_ws_token(websocket) is not None and _authorize_ws(websocket, "telemetry:view") is None:
+        await websocket.close(code=1008)
+        return
+    await _stream_subscription(websocket, experiment_id=experiment_id, stream_label=experiment_id)
+
+
+@router.websocket("/ws/v1/platform/events")
+async def websocket_platform_events(websocket: WebSocket) -> None:
+    """
+    RBAC-enforced unified platform event stream (requires valid JWT + telemetry:view).
+    """
+    if _authorize_ws(websocket, "telemetry:view") is None:
+        await websocket.close(code=1008)
+        return
+    await _stream_subscription(websocket, experiment_id=None, stream_label="platform")

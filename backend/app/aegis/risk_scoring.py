@@ -1,10 +1,11 @@
 """
-Explainable Risk Scoring & Incident Prioritization Engine (Sprint 06 Phase 6).
-Bounded [0.0, 100.0] deterministic scoring; never overrides AEGIS severity
+Explainable Risk Scoring & Incident Prioritization Engine (Sprint 06 / 06.1).
+Bounded [0.0, 100.0] deterministic heuristic scoring; never overrides AEGIS severity
 or authorizes defense execution from threat-intel reputation alone.
 """
 
-from typing import Dict, List, Optional
+import math
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -39,8 +40,34 @@ DEFAULT_ASSET_CRITICALITY: Dict[str, float] = {
 }
 
 
+def _safe_unit_float(value: Any, default: float) -> float:
+    """Safely parse and clamp to [0.0, 1.0], rejecting bool, NaN, inf, and non-numeric values."""
+    if isinstance(value, bool) or value is None:
+        return default
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return default
+    if math.isnan(num) or math.isinf(num):
+        return default
+    return max(0.0, min(1.0, num))
+
+
+def _safe_pos_int(value: Any, default: int = 1, cap: int = 10_000) -> int:
+    """Safely parse positive int >= 1, rejecting bool, NaN, inf, and non-numeric values."""
+    if isinstance(value, bool) or value is None:
+        return default
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return default
+    if math.isnan(num) or math.isinf(num):
+        return default
+    return max(1, min(cap, int(num)))
+
+
 class RiskScoringEngine:
-    """Reproducible, configurable risk prioritization calculator."""
+    """Reproducible, configurable deterministic heuristic risk prioritization calculator."""
 
     def __init__(
         self,
@@ -53,24 +80,24 @@ class RiskScoringEngine:
     def score_incident(
         self,
         severity: str,
-        confidence: float = 0.85,
-        detection_count: int = 1,
-        distinct_techniques: int = 1,
+        confidence: Any = 0.85,
+        detection_count: Any = 1,
+        distinct_techniques: Any = 1,
         target_service: str = "app_api",
-        intel_confidence: float = 0.0,
+        intel_confidence: Any = 0.0,
     ) -> RiskScoreBreakdown:
-        sev_key = (severity or "medium").strip().lower()
+        sev_key = (str(severity) if severity is not None else "medium").strip().lower()
         sev_comp = self.severity_weights.get(sev_key, 18.0)
 
-        conf_clamped = max(0.0, min(1.0, float(confidence if confidence is not None else 0.5)))
+        conf_clamped = _safe_unit_float(confidence, default=0.0)
         conf_comp = round(conf_clamped * 20.0, 2)
 
-        det_cnt = max(1, int(detection_count))
-        tech_cnt = max(1, int(distinct_techniques))
+        det_cnt = _safe_pos_int(detection_count, default=1)
+        tech_cnt = _safe_pos_int(distinct_techniques, default=1)
         corr_comp = round(min(15.0, (det_cnt - 1) * 3.0 + (tech_cnt - 1) * 6.0), 2)
 
         asset_comp = self.asset_criticality.get(target_service, 5.0)
-        intel_clamped = max(0.0, min(1.0, float(intel_confidence or 0.0)))
+        intel_clamped = _safe_unit_float(intel_confidence, default=0.0)
         intel_comp = round(intel_clamped * 10.0, 2)
 
         raw_total = sev_comp + conf_comp + corr_comp + asset_comp + intel_comp

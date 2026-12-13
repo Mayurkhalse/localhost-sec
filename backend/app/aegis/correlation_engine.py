@@ -64,7 +64,12 @@ class CorrelationEngine:
         for det in detections:
             dt = datetime.fromisoformat(det.detected_at)
             window_id = int(dt.timestamp() // self.window_seconds)
-            corr_key = f"{det.source_id}:{det.target_service}:{det.technique_id}:{window_id}"
+            scope_id = det.scope_id.strip()
+            corr_key = (
+                f"{scope_id}:{det.source_id}:{det.target_service}:{det.technique_id}:{window_id}"
+                if scope_id
+                else f"{det.source_id}:{det.target_service}:{det.technique_id}:{window_id}"
+            )
 
             incident = db.query(SecurityIncident).filter_by(correlation_key=corr_key).first()
             det_uuid = uuid.UUID(det.detection_id)
@@ -156,11 +161,13 @@ class CorrelationEngine:
             summary=inc.summary,
         )
 
-    def correlate_attack_chain(self, db: Session, source_id: str) -> Dict[str, Any]:
+    def correlate_attack_chain(self, db: Session, source_id: str, scope_id: Optional[str] = None) -> Dict[str, Any]:
         """Aggregates multi-stage incidents for a source/entity into an attack progression summary."""
-        rows = (
-            db.query(SecurityIncident).filter_by(source_id=source_id).order_by(SecurityIncident.created_at.asc()).all()
-        )
+        query = db.query(SecurityIncident).filter_by(source_id=source_id)
+        rows = query.order_by(SecurityIncident.created_at.asc()).all()
+        if scope_id:
+            prefix = f"{scope_id.strip()}:"
+            rows = [r for r in rows if r.correlation_key.startswith(prefix)]
         techniques = list(dict.fromkeys(str(r.technique_id) for r in rows))
         targets = list(dict.fromkeys(str(r.target_service) for r in rows))
         max_sev = "low"

@@ -4,6 +4,7 @@ Ingests, validates, and normalizes container/simulation telemetry, evaluates ext
 MITRE ATT&CK rules (T1110, T1190, T1048, T1499, T1046), deduplicates, and persists detections.
 """
 
+import threading
 import time
 import uuid
 from collections import deque
@@ -74,6 +75,7 @@ class DetectionOutput(BaseModel):
     source_domain: str = "aegis"
     affected_entity: str = ""
     dedup_key: str = ""
+    scope_id: str = ""
 
 
 class DetectionEngine:
@@ -198,6 +200,7 @@ class DetectionEngine:
             ),
         ]
         self._dedup_cache: Dict[str, str] = {}
+        self._rule_lock = threading.Lock()
         self._rule_audit_log: Deque[Dict[str, Any]] = deque(maxlen=200)
         self._latencies_ms: Deque[float] = deque(maxlen=200)
         self._metrics: Dict[str, int] = {
@@ -208,24 +211,29 @@ class DetectionEngine:
         }
 
     def register_rule(self, rule: DetectionRule) -> None:
-        self._rules.append(rule)
+        with self._rule_lock:
+            if any(existing.rule_id == rule.rule_id for existing in self._rules):
+                raise ValueError(f"Duplicate detection rule_id '{rule.rule_id}' cannot overwrite existing rule")
+            self._rules.append(rule)
 
     def set_rule_enabled(self, rule_id: str, enabled: bool, actor: str = "system") -> bool:
-        for r in self._rules:
-            if r.rule_id == rule_id:
-                prev = r.enabled
-                r.enabled = enabled
-                self._rule_audit_log.append(
-                    {
-                        "rule_id": rule_id,
-                        "actor": actor,
-                        "from_enabled": prev,
-                        "to_enabled": enabled,
-                        "recorded_at": datetime.now(timezone.utc).isoformat(),
-                    }
-                )
-                return True
-        return False
+        with self._rule_lock:
+            for r in self._rules:
+                if r.rule_id == rule_id:
+                    prev = r.enabled
+                    r.enabled = bool(enabled)
+                    self._rule_audit_log.append(
+                        {
+                            "rule_id": rule_id,
+                            "actor": actor,
+                            "from_enabled": prev,
+                            "to_enabled": bool(enabled),
+                            "version": r.version,
+                            "recorded_at": datetime.now(timezone.utc).isoformat(),
+                        }
+                    )
+                    return True
+            return False
 
     def list_rules(self) -> List[Dict[str, Any]]:
         return [
@@ -315,6 +323,7 @@ class DetectionEngine:
                         source_domain=src_domain,
                         affected_entity=ev.target_service,
                         dedup_key=dedup_key,
+                        scope_id=str(ev.metrics.get("tenant_id") or ev.metrics.get("range_id") or "").strip(),
                     )
                 )
                 continue
@@ -368,6 +377,7 @@ class DetectionEngine:
                 source_domain=src_domain,
                 affected_entity=ev.target_service,
                 dedup_key=dedup_key,
+                scope_id=str(ev.metrics.get("tenant_id") or ev.metrics.get("range_id") or "").strip(),
             )
             self._metrics["detections_total"] += 1
             outputs.append(out)

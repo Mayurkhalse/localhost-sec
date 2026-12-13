@@ -48,10 +48,11 @@ async def websocket_experiment_telemetry(websocket: WebSocket, experiment_id: st
     """
     await ws_manager.connect(websocket)
     subscription = broker.register_client(experiment_id=experiment_id)
+    lazy_init = broker._subscriber_task is None or broker._subscriber_task.done()
 
     try:
         # Ensure async subscriber is initialized if app was launched without lifespan (e.g. TestClient)
-        if broker._subscriber_task is None or broker._subscriber_task.done():
+        if lazy_init:
             await broker.initialize_async(loop=asyncio.get_running_loop())
 
         # Send immediate handshake with broker mode metadata
@@ -79,3 +80,5 @@ async def websocket_experiment_telemetry(websocket: WebSocket, experiment_id: st
     finally:
         broker.unregister_client(subscription)
         ws_manager.disconnect(websocket)
+        if lazy_init and not ws_manager.active_connections:
+            await broker.shutdown_async()

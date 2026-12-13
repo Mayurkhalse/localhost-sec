@@ -8,10 +8,14 @@ from fastapi.testclient import TestClient
 
 from backend.app.main import app
 
-client = TestClient(app)
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as test_client:
+        yield test_client
 
 
-def test_root_endpoint():
+def test_root_endpoint(client):
     resp = client.get("/")
     assert resp.status_code == 200
     data = resp.json()
@@ -20,7 +24,7 @@ def test_root_endpoint():
     assert "docker_workers" in data
 
 
-def test_environments_endpoints():
+def test_environments_endpoints(client):
     # GET /api/v1/environments
     resp = client.get("/api/v1/environments")
     assert resp.status_code == 200
@@ -45,7 +49,7 @@ def test_environments_endpoints():
     assert resp_stop.status_code == 200
 
 
-def test_scenarios_endpoints():
+def test_scenarios_endpoints(client):
     # GET /api/v1/scenarios
     resp = client.get("/api/v1/scenarios")
     assert resp.status_code == 200
@@ -56,20 +60,23 @@ def test_scenarios_endpoints():
     assert "held_out_evaluation" in ids
 
 
-def test_training_lifecycle_endpoints():
+def test_training_lifecycle_endpoints(client):
     # GET /api/v1/training/{id}/status
     resp_status = client.get("/api/v1/training/exp-test-01/status")
     assert resp_status.status_code == 200
     assert "is_running" in resp_status.json()
 
     # POST /api/v1/training/start
-    resp_start = client.post("/api/v1/training/start", json={
-        "experiment_id": "exp-test-01",
-        "scenario_name": "black_sky",
-        "max_episodes": 1,
-        "steps_per_episode": 10,
-        "use_docker": False
-    })
+    resp_start = client.post(
+        "/api/v1/training/start",
+        json={
+            "experiment_id": "exp-test-01",
+            "scenario_name": "black_sky",
+            "max_episodes": 1,
+            "steps_per_episode": 10,
+            "use_docker": False,
+        },
+    )
     assert resp_start.status_code == 200
 
     # POST /api/v1/training/{id}/pause
@@ -85,7 +92,7 @@ def test_training_lifecycle_endpoints():
     assert resp_stop.status_code == 200
 
 
-def test_policy_metadata_and_checkpoint_endpoints():
+def test_policy_metadata_and_checkpoint_endpoints(client):
     # GET /api/v1/policy/metadata
     resp_meta = client.get("/api/v1/policy/metadata")
     assert resp_meta.status_code == 200
@@ -108,7 +115,7 @@ def test_policy_metadata_and_checkpoint_endpoints():
     assert "actions" in resp_act.json()
 
 
-def test_metrics_and_report_endpoints():
+def test_metrics_and_report_endpoints(client):
     resp_metrics = client.get("/api/v1/metrics/exp-test-01")
     assert resp_metrics.status_code == 200
 
@@ -119,7 +126,7 @@ def test_metrics_and_report_endpoints():
     assert "gemma_ai_explanation" in data
 
 
-def test_websocket_telemetry_connection():
+def test_websocket_telemetry_connection(client):
     with client.websocket_connect("/ws/v1/experiments/exp-test-ws") as websocket:
         # Check initial connection and receive backlog message
         data = websocket.receive_json()

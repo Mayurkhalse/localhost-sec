@@ -303,17 +303,48 @@ export async function fetchAIProviderHealth() {
   return res.json();
 }
 
-export async function requestAIReasoning(incidentId: string) {
-  const res = await fetch(`${API_BASE}/ai/reason`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...authHeaders() },
-    body: JSON.stringify({ incident_id: incidentId }),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: 'Failed to run AI reasoning' }));
-    throw new Error(err.detail || 'Failed to run AI reasoning');
+export class AIReasoningRequestError extends Error {
+  outcome: 'TIMEOUT' | 'PROVIDER_ERROR' | 'ERROR';
+  status?: number;
+  constructor(message: string, outcome: 'TIMEOUT' | 'PROVIDER_ERROR' | 'ERROR', status?: number) {
+    super(message);
+    this.name = 'AIReasoningRequestError';
+    this.outcome = outcome;
+    this.status = status;
   }
-  return res.json();
+}
+
+export async function requestAIReasoning(incidentId: string, timeoutMs: number = 95_000) {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${API_BASE}/ai/reason`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ incident_id: incidentId }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to run AI reasoning' }));
+      const outcome = res.status === 503 || res.status === 504 ? 'PROVIDER_ERROR' : 'ERROR';
+      throw new AIReasoningRequestError(err.detail || 'Failed to run AI reasoning', outcome, res.status);
+    }
+    return res.json();
+  } catch (err: unknown) {
+    if (err instanceof AIReasoningRequestError) throw err;
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new AIReasoningRequestError(
+        `AI reasoning request timed out after ${Math.round(timeoutMs / 1000)}s while waiting for provider response.`,
+        'TIMEOUT',
+      );
+    }
+    throw new AIReasoningRequestError(
+      err instanceof Error ? err.message : 'Failed to run AI reasoning',
+      'ERROR',
+    );
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 export async function fetchIncidentAIAnalyses(incidentId: string) {

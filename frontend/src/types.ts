@@ -52,17 +52,23 @@ export interface GemmaAIExplanation {
   confidence_score: number;
 }
 
+export type SimulationState = 'NOT_STARTED' | 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED';
+
 export interface ExperimentReport {
   experiment_id: string;
-  status: 'completed' | 'in_progress';
-  benchmark_summary: {
-    env_a_baseline: { availability: string; blast_radius: number; mttc: string };
-    env_b_adaptive: { availability: string; blast_radius: number; mttc: string };
-    env_c_hardened: { availability: string; blast_radius: number; mttc: string };
-    env_d_experimental: { availability: string; blast_radius: number; mttc: string };
-  };
-  latest_training_metric?: any;
-  gemma_ai_explanation: GemmaAIExplanation;
+  run_id?: string | null;
+  status: string;
+  error?: string | null;
+  started_at?: string | null;
+  ended_at?: string | null;
+  benchmark_summary?: {
+    env_a_baseline?: { availability: string; blast_radius: number; mttc: string };
+    env_b_adaptive?: { availability: string; blast_radius: number; mttc: string };
+    env_c_hardened?: { availability: string; blast_radius: number; mttc: string };
+    env_d_experimental?: { availability: string; blast_radius: number; mttc: string };
+  } | null;
+  latest_training_metric?: unknown;
+  gemma_ai_explanation?: GemmaAIExplanation | null;
 }
 
 export interface TrainingStatus {

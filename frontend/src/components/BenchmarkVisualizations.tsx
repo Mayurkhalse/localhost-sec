@@ -1,17 +1,17 @@
 import React from 'react';
 
 interface BenchmarkVisProps {
-  baselineAvail: number;
-  adaptiveAvail: number;
-  hardenedAvail: number;
-  experimentalAvail: number;
-  baselineBlast: number;
-  adaptiveBlast: number;
-  hardenedBlast: number;
-  experimentalBlast: number;
-  adaptiveContainment: string | number;
-  rdiBaseline: number;
-  rdiAdaptive: number;
+  baselineAvail: number | null;
+  adaptiveAvail: number | null;
+  hardenedAvail: number | null;
+  experimentalAvail: number | null;
+  baselineBlast: number | null;
+  adaptiveBlast: number | null;
+  hardenedBlast: number | null;
+  experimentalBlast: number | null;
+  adaptiveContainment: string | number | null;
+  rdiBaseline: number | null;
+  rdiAdaptive: number | null;
 }
 
 export const BenchmarkVisualizations: React.FC<BenchmarkVisProps> = ({
@@ -27,6 +27,12 @@ export const BenchmarkVisualizations: React.FC<BenchmarkVisProps> = ({
   rdiBaseline,
   rdiAdaptive
 }) => {
+  const pct = (v: number | null) => (v !== null ? `${v.toFixed(1)}%` : '—');
+  const num2 = (v: number | null) => (v !== null ? v.toFixed(2) : '—');
+  const num1 = (v: number | null) => (v !== null ? v.toFixed(1) : '—');
+  const wPct = (v: number | null) => `${v ?? 0}%`;
+  const wBlast = (v: number | null) => `${(v ?? 0) * 100}%`;
+  const wRdi = (v: number | null) => `${v !== null ? Math.min(100, (v / 50) * 100) : 0}%`;
   return (
     <div className="bg-white border border-slate-200 rounded-lg p-6 shadow-2xs space-y-4">
       <div>
@@ -49,30 +55,30 @@ export const BenchmarkVisualizations: React.FC<BenchmarkVisProps> = ({
             <div className="flex items-center justify-between">
               <span className="w-20 text-slate-600 text-[11px]">Baseline</span>
               <div className="flex-1 mx-3 bg-slate-200 h-2 rounded-full overflow-hidden">
-                <div className="bg-[#1e293b] h-full" style={{ width: `${baselineAvail}%` }} />
+                <div className="bg-[#1e293b] h-full" style={{ width: wPct(baselineAvail) }} />
               </div>
-              <span className="font-mono text-[11px] font-bold text-slate-800">{baselineAvail.toFixed(1)}%</span>
+              <span className="font-mono text-[11px] font-bold text-slate-800">{pct(baselineAvail)}</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="w-20 font-bold text-[#dc2626] text-[11px]">Adaptive</span>
               <div className="flex-1 mx-3 bg-slate-200 h-2 rounded-full overflow-hidden">
-                <div className="bg-[#dc2626] h-full" style={{ width: `${adaptiveAvail}%` }} />
+                <div className="bg-[#dc2626] h-full" style={{ width: wPct(adaptiveAvail) }} />
               </div>
-              <span className="font-mono text-[11px] font-bold text-[#dc2626]">{adaptiveAvail.toFixed(1)}%</span>
+              <span className="font-mono text-[11px] font-bold text-[#dc2626]">{pct(adaptiveAvail)}</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="w-20 text-slate-600 text-[11px]">Hardened</span>
               <div className="flex-1 mx-3 bg-slate-200 h-2 rounded-full overflow-hidden">
-                <div className="bg-[#94a3b8] h-full" style={{ width: `${hardenedAvail}%` }} />
+                <div className="bg-[#94a3b8] h-full" style={{ width: wPct(hardenedAvail) }} />
               </div>
-              <span className="font-mono text-[11px] text-slate-700">{hardenedAvail.toFixed(1)}%</span>
+              <span className="font-mono text-[11px] text-slate-700">{pct(hardenedAvail)}</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="w-20 text-slate-600 text-[11px]">Experimental</span>
               <div className="flex-1 mx-3 bg-slate-200 h-2 rounded-full overflow-hidden">
-                <div className="bg-[#cbd5e1] h-full" style={{ width: `${experimentalAvail}%` }} />
+                <div className="bg-[#cbd5e1] h-full" style={{ width: wPct(experimentalAvail) }} />
               </div>
-              <span className="font-mono text-[11px] text-slate-700">{experimentalAvail.toFixed(1)}%</span>
+              <span className="font-mono text-[11px] text-slate-700">{pct(experimentalAvail)}</span>
             </div>
           </div>
         </div>
@@ -87,30 +93,30 @@ export const BenchmarkVisualizations: React.FC<BenchmarkVisProps> = ({
             <div className="flex items-center justify-between">
               <span className="w-20 text-slate-600 text-[11px]">Baseline</span>
               <div className="flex-1 mx-3 bg-slate-200 h-2 rounded-full overflow-hidden">
-                <div className="bg-[#1e293b] h-full" style={{ width: `${baselineBlast * 100}%` }} />
+                <div className="bg-[#1e293b] h-full" style={{ width: wBlast(baselineBlast) }} />
               </div>
-              <span className="font-mono text-[11px] font-bold text-slate-800">{baselineBlast.toFixed(2)}</span>
+              <span className="font-mono text-[11px] font-bold text-slate-800">{num2(baselineBlast)}</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="w-20 font-bold text-[#dc2626] text-[11px]">Adaptive</span>
               <div className="flex-1 mx-3 bg-slate-200 h-2 rounded-full overflow-hidden">
-                <div className="bg-[#dc2626] h-full" style={{ width: `${adaptiveBlast * 100}%` }} />
+                <div className="bg-[#dc2626] h-full" style={{ width: wBlast(adaptiveBlast) }} />
               </div>
-              <span className="font-mono text-[11px] font-bold text-[#dc2626]">{adaptiveBlast.toFixed(2)}</span>
+              <span className="font-mono text-[11px] font-bold text-[#dc2626]">{num2(adaptiveBlast)}</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="w-20 text-slate-600 text-[11px]">Hardened</span>
               <div className="flex-1 mx-3 bg-slate-200 h-2 rounded-full overflow-hidden">
-                <div className="bg-[#94a3b8] h-full" style={{ width: `${hardenedBlast * 100}%` }} />
+                <div className="bg-[#94a3b8] h-full" style={{ width: wBlast(hardenedBlast) }} />
               </div>
-              <span className="font-mono text-[11px] text-slate-700">{hardenedBlast.toFixed(2)}</span>
+              <span className="font-mono text-[11px] text-slate-700">{num2(hardenedBlast)}</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="w-20 text-slate-600 text-[11px]">Experimental</span>
               <div className="flex-1 mx-3 bg-slate-200 h-2 rounded-full overflow-hidden">
-                <div className="bg-[#cbd5e1] h-full" style={{ width: `${experimentalBlast * 100}%` }} />
+                <div className="bg-[#cbd5e1] h-full" style={{ width: wBlast(experimentalBlast) }} />
               </div>
-              <span className="font-mono text-[11px] text-slate-700">{experimentalBlast.toFixed(2)}</span>
+              <span className="font-mono text-[11px] text-slate-700">{num2(experimentalBlast)}</span>
             </div>
           </div>
         </div>
@@ -127,7 +133,9 @@ export const BenchmarkVisualizations: React.FC<BenchmarkVisProps> = ({
               <div className="flex-1 mx-3 bg-slate-200 h-2 rounded-full overflow-hidden">
                 <div className="bg-[#dc2626] h-full w-full" />
               </div>
-              <span className="font-mono text-[10px] font-bold text-[#dc2626]">UNCONTAINED 100s</span>
+              <span className="font-mono text-[10px] font-bold text-[#dc2626]">
+                {baselineAvail !== null ? 'UNCONTAINED 100s' : '—'}
+              </span>
             </div>
             <div className="flex items-center justify-between">
               <span className="w-20 font-bold text-[#dc2626] text-[11px]">Adaptive</span>
@@ -135,7 +143,11 @@ export const BenchmarkVisualizations: React.FC<BenchmarkVisProps> = ({
                 <div className="bg-[#dc2626] h-full w-[4%]" />
               </div>
               <span className="font-mono text-[11px] font-bold text-[#dc2626]">
-                {typeof adaptiveContainment === 'number' ? `${adaptiveContainment.toFixed(1)}s` : adaptiveContainment}
+                {adaptiveContainment === null
+                  ? '—'
+                  : typeof adaptiveContainment === 'number'
+                    ? `${adaptiveContainment.toFixed(1)}s`
+                    : adaptiveContainment}
               </span>
             </div>
             <div className="flex items-center justify-between">
@@ -143,14 +155,14 @@ export const BenchmarkVisualizations: React.FC<BenchmarkVisProps> = ({
               <div className="flex-1 mx-3 bg-slate-200 h-2 rounded-full overflow-hidden">
                 <div className="bg-[#94a3b8] h-full w-[4%]" />
               </div>
-              <span className="font-mono text-[11px] text-slate-700">0.0s</span>
+              <span className="font-mono text-[11px] text-slate-700">{hardenedAvail !== null ? '0.0s' : '—'}</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="w-20 text-slate-600 text-[11px]">Experimental</span>
               <div className="flex-1 mx-3 bg-slate-200 h-2 rounded-full overflow-hidden">
                 <div className="bg-[#cbd5e1] h-full w-[12%]" />
               </div>
-              <span className="font-mono text-[11px] text-slate-700">6.0s</span>
+              <span className="font-mono text-[11px] text-slate-700">{experimentalAvail !== null ? '6.0s' : '—'}</span>
             </div>
           </div>
         </div>
@@ -165,30 +177,30 @@ export const BenchmarkVisualizations: React.FC<BenchmarkVisProps> = ({
             <div className="flex items-center justify-between">
               <span className="w-20 text-slate-600 text-[11px]">Baseline</span>
               <div className="flex-1 mx-3 bg-slate-200 h-2 rounded-full overflow-hidden">
-                <div className="bg-[#1e293b] h-full" style={{ width: `${Math.min(100, (rdiBaseline / 50) * 100)}%` }} />
+                <div className="bg-[#1e293b] h-full" style={{ width: wRdi(rdiBaseline) }} />
               </div>
-              <span className="font-mono text-[11px] font-bold text-slate-800">{rdiBaseline.toFixed(1)}</span>
+              <span className="font-mono text-[11px] font-bold text-slate-800">{num1(rdiBaseline)}</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="w-20 font-bold text-[#dc2626] text-[11px]">Adaptive</span>
               <div className="flex-1 mx-3 bg-slate-200 h-2 rounded-full overflow-hidden">
-                <div className="bg-[#dc2626] h-full" style={{ width: `${Math.min(100, (rdiAdaptive / 50) * 100)}%` }} />
+                <div className="bg-[#dc2626] h-full" style={{ width: wRdi(rdiAdaptive) }} />
               </div>
-              <span className="font-mono text-[11px] font-bold text-[#dc2626]">{rdiAdaptive.toFixed(1)}</span>
+              <span className="font-mono text-[11px] font-bold text-[#dc2626]">{num1(rdiAdaptive)}</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="w-20 text-slate-600 text-[11px]">Hardened</span>
               <div className="flex-1 mx-3 bg-slate-200 h-2 rounded-full overflow-hidden">
                 <div className="bg-[#94a3b8] h-full w-[7%]" />
               </div>
-              <span className="font-mono text-[11px] text-slate-700">3.5</span>
+              <span className="font-mono text-[11px] text-slate-700">—</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="w-20 text-slate-600 text-[11px]">Experimental</span>
               <div className="flex-1 mx-3 bg-slate-200 h-2 rounded-full overflow-hidden">
                 <div className="bg-[#cbd5e1] h-full w-[50%]" />
               </div>
-              <span className="font-mono text-[11px] text-slate-700">25.2</span>
+              <span className="font-mono text-[11px] text-slate-700">—</span>
             </div>
           </div>
         </div>

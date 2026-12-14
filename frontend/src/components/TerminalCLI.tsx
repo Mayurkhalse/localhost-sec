@@ -20,17 +20,17 @@ interface TerminalCLIProps {
   onStartSimulation: (scenario?: string) => Promise<void>;
   onStopSimulation: () => Promise<void>;
   onInspectInstance: (instanceId: string) => void;
-  baselineAvail: number;
-  adaptiveAvail: number;
-  hardenedAvail: number;
-  experimentalAvail: number;
-  baselineBlast: number;
-  adaptiveBlast: number;
-  hardenedBlast: number;
-  experimentalBlast: number;
-  adaptiveContainment: string | number;
-  rdiBaseline: number;
-  rdiAdaptive: number;
+  baselineAvail: number | null;
+  adaptiveAvail: number | null;
+  hardenedAvail: number | null;
+  experimentalAvail: number | null;
+  baselineBlast: number | null;
+  adaptiveBlast: number | null;
+  hardenedBlast: number | null;
+  experimentalBlast: number | null;
+  adaptiveContainment: string | number | null;
+  rdiBaseline: number | null;
+  rdiAdaptive: number | null;
   currentStep: number;
   currentEpisode: number;
   simTime: number;
@@ -172,17 +172,26 @@ export const TerminalCLI: React.FC<TerminalCLIProps> = ({
       case 'instances':
       case 'list':
       case 'ls':
-      case 'envs':
+      case 'envs': {
         addOutput('================================ PARALLEL INSTANCES ================================');
         addOutput('ID                  PROFILE             AVAIL    BLAST  MTTC        STATUS');
         addOutput('------------------------------------------------------------------------------------');
-        addOutput(`env_a_baseline      Fixed Permissive    ${baselineAvail.toFixed(1)}%    ${baselineBlast.toFixed(2)}   UNCONTAINED BREACH`);
-        addOutput(`env_b_adaptive      DDPS + Shared PPO   ${adaptiveAvail.toFixed(1)}%    ${adaptiveBlast.toFixed(2)}   ${typeof adaptiveContainment === 'number' ? adaptiveContainment.toFixed(1) + 's' : adaptiveContainment}        CONTAINED (Protected)`);
-        addOutput(`env_c_hardened      Strict Zero-Trust   ${hardenedAvail.toFixed(1)}%    ${hardenedBlast.toFixed(2)}   0.0s        CONTAINED (Strict)`);
-        addOutput(`env_d_experimental  Heuristic RL        ${experimentalAvail.toFixed(1)}%    ${experimentalBlast.toFixed(2)}   6.0s        CONTAINED (Tuning)`);
+        const pct = (v: number | null) => (v !== null ? `${v.toFixed(1)}%` : '—');
+        const num2 = (v: number | null) => (v !== null ? v.toFixed(2) : '—');
+        const mttcStr =
+          adaptiveContainment === null
+            ? '—'
+            : typeof adaptiveContainment === 'number'
+              ? `${adaptiveContainment.toFixed(1)}s`
+              : adaptiveContainment;
+        addOutput(`env_a_baseline      Fixed Permissive    ${pct(baselineAvail)}    ${num2(baselineBlast)}   ${baselineAvail !== null ? 'UNCONTAINED BREACH' : '—'}`);
+        addOutput(`env_b_adaptive      DDPS + Shared PPO   ${pct(adaptiveAvail)}    ${num2(adaptiveBlast)}   ${mttcStr}        ${adaptiveAvail !== null ? 'CONTAINED (Protected)' : '—'}`);
+        addOutput(`env_c_hardened      Strict Zero-Trust   ${pct(hardenedAvail)}    ${num2(hardenedBlast)}   ${hardenedAvail !== null ? '0.0s        CONTAINED (Strict)' : '—'}`);
+        addOutput(`env_d_experimental  Heuristic RL        ${pct(experimentalAvail)}    ${num2(experimentalBlast)}   ${experimentalAvail !== null ? '6.0s        CONTAINED (Tuning)' : '—'}`);
         addOutput('------------------------------------------------------------------------------------');
         addOutput('Tip: Type "inspect b" or "protocols b" to inspect live dynamic protocol modulation.');
         break;
+      }
 
       case 'inspect':
       case 'open':

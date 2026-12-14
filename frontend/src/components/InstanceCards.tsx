@@ -1,16 +1,21 @@
 import React from 'react';
 import { Shield, ShieldAlert, Cpu, Lock, ArrowUpRight, Activity, CheckCircle2, AlertTriangle } from 'lucide-react';
 
+import type { SimulationState } from '../types';
+
 interface InstanceCardsProps {
-  baselineAvail: number;
-  adaptiveAvail: number;
-  hardenedAvail: number;
-  experimentalAvail: number;
-  baselineBlast: number;
-  adaptiveBlast: number;
-  hardenedBlast: number;
-  experimentalBlast: number;
-  adaptiveContainment: string | number;
+  baselineAvail: number | null;
+  adaptiveAvail: number | null;
+  hardenedAvail: number | null;
+  experimentalAvail: number | null;
+  baselineBlast: number | null;
+  adaptiveBlast: number | null;
+  hardenedBlast: number | null;
+  experimentalBlast: number | null;
+  adaptiveContainment: string | number | null;
+  simulationState?: SimulationState;
+  experimentId?: string;
+  runId?: string | null;
   onSelectInstance: (instanceId: string) => void;
   selectedInstanceId?: string | null;
 }
@@ -25,9 +30,14 @@ export const InstanceCards: React.FC<InstanceCardsProps> = ({
   hardenedBlast,
   experimentalBlast,
   adaptiveContainment,
+  simulationState = 'NOT_STARTED',
+  experimentId = 'exp-live',
+  runId = null,
   onSelectInstance,
   selectedInstanceId
 }) => {
+  const hasMetrics =
+    baselineAvail !== null || adaptiveAvail !== null || hardenedAvail !== null || experimentalAvail !== null;
   const instances = [
     {
       id: 'env_a_baseline',
@@ -37,11 +47,14 @@ export const InstanceCards: React.FC<InstanceCardsProps> = ({
       badgeClass: 'bg-slate-200 text-slate-800',
       availability: baselineAvail,
       blastRadius: baselineBlast,
-      containment: 'UNCONTAINED (Breach)',
-      status: 'BREACH',
-      statusClass: 'bg-red-50 text-[#dc2626] border-red-200',
+      containment: baselineAvail !== null ? 'UNCONTAINED (Breach)' : '—',
+      status: baselineAvail !== null ? 'BREACH' : simulationState,
+      statusClass:
+        baselineAvail !== null
+          ? 'bg-red-50 text-[#dc2626] border-red-200'
+          : 'bg-slate-100 text-slate-600 border-slate-200',
       protocolSummary: 'Static L1/L4 filters. No runtime protocol adaptation.',
-      dynamicStatus: 'Static Rules · Lateral Breach to Database',
+      dynamicStatus: baselineAvail !== null ? 'Static Rules · Lateral Breach to Database' : 'Awaiting simulation run',
       borderClass: 'border-slate-200 hover:border-red-300',
       accentColor: '#1e293b',
       isAdaptive: false
@@ -54,11 +67,19 @@ export const InstanceCards: React.FC<InstanceCardsProps> = ({
       badgeClass: 'bg-[#dc2626] text-white',
       availability: adaptiveAvail,
       blastRadius: adaptiveBlast,
-      containment: typeof adaptiveContainment === 'number' ? `${adaptiveContainment.toFixed(1)}s` : adaptiveContainment,
-      status: 'CONTAINED',
-      statusClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      containment:
+        adaptiveContainment === null
+          ? '—'
+          : typeof adaptiveContainment === 'number'
+            ? `${adaptiveContainment.toFixed(1)}s`
+            : adaptiveContainment,
+      status: adaptiveAvail !== null ? 'CONTAINED' : simulationState,
+      statusClass:
+        adaptiveAvail !== null
+          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+          : 'bg-slate-100 text-slate-600 border-slate-200',
       protocolSummary: 'Live dynamic modulation across L1-L7 protocols.',
-      dynamicStatus: 'Token-Bucket Throttling · L2 CI Quarantine Enforced',
+      dynamicStatus: adaptiveAvail !== null ? 'Token-Bucket Throttling · L2 CI Quarantine Enforced' : 'Awaiting simulation run',
       borderClass: 'border-[#dc2626] shadow-sm ring-1 ring-red-400 bg-red-50/20',
       accentColor: '#dc2626',
       isAdaptive: true
@@ -71,11 +92,11 @@ export const InstanceCards: React.FC<InstanceCardsProps> = ({
       badgeClass: 'bg-slate-800 text-white',
       availability: hardenedAvail,
       blastRadius: hardenedBlast,
-      containment: '0.0s',
-      status: 'CONTAINED',
+      containment: hardenedAvail !== null ? '0.0s' : '—',
+      status: hardenedAvail !== null ? 'CONTAINED' : simulationState,
       statusClass: 'bg-slate-100 text-slate-700 border-slate-200',
       protocolSummary: 'Pre-clamped ingress quotas & strict ACLs across all layers.',
-      dynamicStatus: 'High False Positives · Static Defense Overhead',
+      dynamicStatus: hardenedAvail !== null ? 'High False Positives · Static Defense Overhead' : 'Awaiting simulation run',
       borderClass: 'border-slate-200 hover:border-slate-400',
       accentColor: '#94a3b8',
       isAdaptive: false
@@ -88,11 +109,14 @@ export const InstanceCards: React.FC<InstanceCardsProps> = ({
       badgeClass: 'bg-amber-100 text-amber-800',
       availability: experimentalAvail,
       blastRadius: experimentalBlast,
-      containment: '6.0s',
-      status: 'CONTAINED',
-      statusClass: 'bg-amber-50 text-amber-700 border-amber-200',
+      containment: experimentalAvail !== null ? '6.0s' : '—',
+      status: experimentalAvail !== null ? 'CONTAINED' : simulationState,
+      statusClass:
+        experimentalAvail !== null
+          ? 'bg-amber-50 text-amber-700 border-amber-200'
+          : 'bg-slate-100 text-slate-600 border-slate-200',
       protocolSummary: 'Autonomous trial-and-error parameter search.',
-      dynamicStatus: 'Policy Churn Oscillations · Active Exploration',
+      dynamicStatus: experimentalAvail !== null ? 'Policy Churn Oscillations · Active Exploration' : 'Awaiting simulation run',
       borderClass: 'border-slate-200 hover:border-amber-300',
       accentColor: '#cbd5e1',
       isAdaptive: false
@@ -108,11 +132,12 @@ export const InstanceCards: React.FC<InstanceCardsProps> = ({
             Parallel Simulation Instances (Click any card to inspect live protocol adaptation)
           </h2>
           <p className="text-[11px] text-slate-500">
-            Four isolated execution domains running identical attack seeds in real-time
+            Four isolated execution domains · State: <span className="font-mono font-semibold">{simulationState}</span>
+            {runId ? ` · Run: ${runId}` : ` · Experiment: ${experimentId}`}
           </p>
         </div>
         <span className="text-[11px] font-semibold text-slate-400">
-          Click instance to inspect ↗
+          {hasMetrics ? 'Click instance to inspect ↗' : 'Run a simulation to generate metrics'}
         </span>
       </div>
 
@@ -152,14 +177,14 @@ export const InstanceCards: React.FC<InstanceCardsProps> = ({
                     <span className={`text-base font-extrabold font-mono ${
                       inst.isAdaptive ? 'text-[#dc2626]' : 'text-slate-900'
                     }`}>
-                      {inst.availability.toFixed(1)}%
+                      {inst.availability !== null ? `${inst.availability.toFixed(1)}%` : '—'}
                     </span>
                   </div>
                   <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                     <div 
                       className="h-full transition-all duration-500"
                       style={{ 
-                        width: `${Math.min(100, Math.max(5, inst.availability))}%`,
+                        width: `${inst.availability !== null ? Math.min(100, Math.max(5, inst.availability)) : 0}%`,
                         backgroundColor: inst.accentColor 
                       }}
                     />
@@ -170,7 +195,7 @@ export const InstanceCards: React.FC<InstanceCardsProps> = ({
                 <div className="grid grid-cols-2 gap-2 text-xs py-2 border-y border-slate-100 font-mono">
                   <div>
                     <span className="text-[9px] text-slate-400 uppercase block font-sans">Blast Radius</span>
-                    <span className="font-bold text-slate-800">{inst.blastRadius.toFixed(2)}</span>
+                    <span className="font-bold text-slate-800">{inst.blastRadius !== null ? inst.blastRadius.toFixed(2) : '—'}</span>
                   </div>
                   <div>
                     <span className="text-[9px] text-slate-400 uppercase block font-sans">MTTC</span>

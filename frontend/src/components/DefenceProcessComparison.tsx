@@ -2,11 +2,11 @@ import React from 'react';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
 
 interface ProcessComparisonProps {
-  baselineAvail: number;
-  baselineBlast: number;
-  adaptiveAvail: number;
-  adaptiveBlast: number;
-  adaptiveContainment: string | number;
+  baselineAvail: number | null;
+  baselineBlast: number | null;
+  adaptiveAvail: number | null;
+  adaptiveBlast: number | null;
+  adaptiveContainment: string | number | null;
 }
 
 export const DefenceProcessComparison: React.FC<ProcessComparisonProps> = ({
@@ -69,7 +69,10 @@ export const DefenceProcessComparison: React.FC<ProcessComparisonProps> = ({
           <div className="mt-5 p-3 rounded-md bg-red-50 border border-red-100 flex items-center gap-2.5 text-xs text-[#dc2626] font-semibold">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>
-              Baseline outcome: Breach - {baselineAvail.toFixed(1)}% availability - {baselineBlast.toFixed(2)} blast radius
+              Baseline outcome:{' '}
+              {baselineAvail !== null
+                ? `Breach - ${baselineAvail.toFixed(1)}% availability - ${baselineBlast !== null ? baselineBlast.toFixed(2) : '—'} blast radius`
+                : 'Awaiting simulation run'}
             </span>
           </div>
         </div>
@@ -115,7 +118,10 @@ export const DefenceProcessComparison: React.FC<ProcessComparisonProps> = ({
           <div className="mt-5 p-3 rounded-md bg-emerald-50 border border-emerald-100 flex items-center gap-2.5 text-xs text-emerald-800 font-semibold">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>
-              Adaptive outcome: Contained - {adaptiveAvail.toFixed(1)}% availability - {adaptiveBlast.toFixed(2)} blast radius - {typeof adaptiveContainment === 'number' ? `${adaptiveContainment.toFixed(1)}s` : adaptiveContainment} containment
+              Adaptive outcome:{' '}
+              {adaptiveAvail !== null
+                ? `Contained - ${adaptiveAvail.toFixed(1)}% availability - ${adaptiveBlast !== null ? adaptiveBlast.toFixed(2) : '—'} blast radius - ${adaptiveContainment === null ? '—' : typeof adaptiveContainment === 'number' ? `${adaptiveContainment.toFixed(1)}s` : adaptiveContainment} containment`
+                : 'Awaiting simulation run'}
             </span>
           </div>
         </div>

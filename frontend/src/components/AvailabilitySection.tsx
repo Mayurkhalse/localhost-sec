@@ -2,10 +2,10 @@ import React from 'react';
 import { ShieldCheck, Lock, Info, Sparkles } from 'lucide-react';
 
 interface AvailabilitySectionProps {
-  baselineAvail: number;
-  adaptiveAvail: number;
-  hardenedAvail: number;
-  experimentalAvail: number;
+  baselineAvail: number | null;
+  adaptiveAvail: number | null;
+  hardenedAvail: number | null;
+  experimentalAvail: number | null;
   invariantViolations?: number;
 }
 
@@ -16,7 +16,10 @@ export const AvailabilitySection: React.FC<AvailabilitySectionProps> = ({
   experimentalAvail,
   invariantViolations = 0
 }) => {
-  const diff = (adaptiveAvail - baselineAvail).toFixed(1);
+  const hasDiff = adaptiveAvail !== null && baselineAvail !== null;
+  const diff = hasDiff ? (adaptiveAvail - baselineAvail).toFixed(1) : null;
+  const barWidth = (v: number | null) => `${v !== null ? Math.min(100, Math.max(5, v)) : 0}%`;
+  const fmtPct = (v: number | null) => (v !== null ? `${v.toFixed(1)}%` : '—');
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -52,9 +55,9 @@ export const AvailabilitySection: React.FC<AvailabilitySectionProps> = ({
             <div className="flex-1 bg-slate-100 h-6 rounded overflow-hidden relative">
               <div 
                 className="bg-[#1e293b] h-full transition-all duration-500 flex items-center px-2"
-                style={{ width: `${Math.min(100, Math.max(5, baselineAvail))}%` }}
+                style={{ width: barWidth(baselineAvail) }}
               >
-                {baselineAvail < 60 && (
+                {baselineAvail !== null && baselineAvail < 60 && (
                   <span className="text-[9px] font-bold text-red-300 uppercase tracking-wider">
                     BREACH
                   </span>
@@ -62,7 +65,7 @@ export const AvailabilitySection: React.FC<AvailabilitySectionProps> = ({
               </div>
             </div>
             <span className="w-12 text-right text-xs font-bold text-slate-800 font-mono">
-              {baselineAvail.toFixed(1)}%
+              {fmtPct(baselineAvail)}
             </span>
           </div>
 
@@ -72,15 +75,17 @@ export const AvailabilitySection: React.FC<AvailabilitySectionProps> = ({
             <div className="flex-1 bg-slate-100 h-6 rounded overflow-hidden relative">
               <div 
                 className="bg-[#dc2626] h-full transition-all duration-500 flex items-center px-2.5 shadow-sm"
-                style={{ width: `${Math.min(100, Math.max(5, adaptiveAvail))}%` }}
+                style={{ width: barWidth(adaptiveAvail) }}
               >
-                <span className="text-[9px] font-bold text-white uppercase tracking-wider">
-                  SELECTED POLICY
-                </span>
+                {adaptiveAvail !== null && (
+                  <span className="text-[9px] font-bold text-white uppercase tracking-wider">
+                    SELECTED POLICY
+                  </span>
+                )}
               </div>
             </div>
             <span className="w-12 text-right text-xs font-extrabold text-[#dc2626] font-mono">
-              {adaptiveAvail.toFixed(1)}%
+              {fmtPct(adaptiveAvail)}
             </span>
           </div>
 
@@ -90,11 +95,11 @@ export const AvailabilitySection: React.FC<AvailabilitySectionProps> = ({
             <div className="flex-1 bg-slate-100 h-6 rounded overflow-hidden relative">
               <div 
                 className="bg-[#94a3b8] h-full transition-all duration-500"
-                style={{ width: `${Math.min(100, Math.max(5, hardenedAvail))}%` }}
+                style={{ width: barWidth(hardenedAvail) }}
               />
             </div>
             <span className="w-12 text-right text-xs font-bold text-slate-800 font-mono">
-              {hardenedAvail.toFixed(1)}%
+              {fmtPct(hardenedAvail)}
             </span>
           </div>
 
@@ -104,19 +109,23 @@ export const AvailabilitySection: React.FC<AvailabilitySectionProps> = ({
             <div className="flex-1 bg-slate-100 h-6 rounded overflow-hidden relative">
               <div 
                 className="bg-[#cbd5e1] h-full transition-all duration-500"
-                style={{ width: `${Math.min(100, Math.max(5, experimentalAvail))}%` }}
+                style={{ width: barWidth(experimentalAvail) }}
               />
             </div>
             <span className="w-12 text-right text-xs font-bold text-slate-800 font-mono">
-              {experimentalAvail.toFixed(1)}%
+              {fmtPct(experimentalAvail)}
             </span>
           </div>
         </div>
 
         {/* Difference callout in red */}
         <div className="mt-6 pt-4 border-t border-slate-100 text-xs font-bold text-[#dc2626] flex items-center gap-1.5">
-          <span>+{diff} pp</span>
-          <span className="font-normal text-slate-700">Adaptive maintained availability and contained the lateral pivot.</span>
+          <span>{diff !== null ? `+${diff} pp` : '—'}</span>
+          <span className="font-normal text-slate-700">
+            {diff !== null
+              ? 'Adaptive maintained availability and contained the lateral pivot.'
+              : 'No simulation results available. Run a simulation to compare availability.'}
+          </span>
         </div>
       </div>
 

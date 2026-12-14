@@ -1,18 +1,23 @@
 import React from 'react';
 import { Check, AlertTriangle, ShieldAlert, ArrowUpRight } from 'lucide-react';
 
+import type { SimulationState } from '../types';
+
 interface BenchmarkTableProps {
-  baselineAvail: number;
-  adaptiveAvail: number;
-  hardenedAvail: number;
-  experimentalAvail: number;
-  baselineBlast: number;
-  adaptiveBlast: number;
-  hardenedBlast: number;
-  experimentalBlast: number;
-  mttcAdaptive: string | number;
-  rdiAdaptive: number;
-  rdiBaseline: number;
+  baselineAvail: number | null;
+  adaptiveAvail: number | null;
+  hardenedAvail: number | null;
+  experimentalAvail: number | null;
+  baselineBlast: number | null;
+  adaptiveBlast: number | null;
+  hardenedBlast: number | null;
+  experimentalBlast: number | null;
+  mttcAdaptive: string | number | null;
+  rdiAdaptive: number | null;
+  rdiBaseline: number | null;
+  simulationState?: SimulationState;
+  experimentId?: string;
+  runId?: string | null;
   onSelectInstance?: (instanceId: string) => void;
 }
 
@@ -28,33 +33,48 @@ export const BenchmarkTable: React.FC<BenchmarkTableProps> = ({
   mttcAdaptive,
   rdiAdaptive,
   rdiBaseline,
+  simulationState = 'NOT_STARTED',
+  experimentId = 'exp-live',
+  runId = null,
   onSelectInstance
 }) => {
+  const fmtPct = (v: number | null) => (v !== null ? `${v.toFixed(1)}%` : '—');
+  const fmtNum = (v: number | null, digits: number) => (v !== null ? v.toFixed(digits) : '—');
+  const hasAnyBenchmark =
+    baselineAvail !== null || adaptiveAvail !== null || hardenedAvail !== null || experimentalAvail !== null;
   const rows = [
     {
       id: 'env_a_baseline',
       name: 'Baseline',
       isAdaptive: false,
       policy: 'Permissive static',
-      availability: `${baselineAvail.toFixed(1)}%`,
-      blastRadius: baselineBlast.toFixed(2),
-      mttc: 'UNCONTAINED (Breach)',
-      mttcClass: 'text-[#dc2626] font-semibold',
-      rdi: rdiBaseline.toFixed(1),
-      outcome: 'Breach',
-      outcomeBadge: 'bg-red-50 text-[#dc2626] border border-red-200'
+      availability: fmtPct(baselineAvail),
+      blastRadius: fmtNum(baselineBlast, 2),
+      mttc: baselineAvail !== null ? 'UNCONTAINED (Breach)' : '—',
+      mttcClass: baselineAvail !== null ? 'text-[#dc2626] font-semibold' : 'text-slate-400',
+      rdi: fmtNum(rdiBaseline, 1),
+      outcome: baselineAvail !== null ? 'Breach' : simulationState,
+      outcomeBadge:
+        baselineAvail !== null
+          ? 'bg-red-50 text-[#dc2626] border border-red-200'
+          : 'bg-slate-100 text-slate-600 border border-slate-200'
     },
     {
       id: 'env_b_adaptive',
       name: 'Adaptive',
       isAdaptive: true,
       policy: 'DDPS + PPO',
-      availability: `${adaptiveAvail.toFixed(1)}%`,
-      blastRadius: adaptiveBlast.toFixed(2),
-      mttc: typeof mttcAdaptive === 'number' ? `${mttcAdaptive.toFixed(1)}s` : mttcAdaptive,
+      availability: fmtPct(adaptiveAvail),
+      blastRadius: fmtNum(adaptiveBlast, 2),
+      mttc:
+        mttcAdaptive === null
+          ? '—'
+          : typeof mttcAdaptive === 'number'
+            ? `${mttcAdaptive.toFixed(1)}s`
+            : mttcAdaptive,
       mttcClass: 'text-slate-700',
-      rdi: rdiAdaptive.toFixed(1),
-      outcome: 'Contained',
+      rdi: fmtNum(rdiAdaptive, 1),
+      outcome: adaptiveAvail !== null ? 'Contained' : simulationState,
       outcomeBadge: 'bg-slate-100 text-slate-700 border border-slate-200'
     },
     {
@@ -62,12 +82,12 @@ export const BenchmarkTable: React.FC<BenchmarkTableProps> = ({
       name: 'Hardened',
       isAdaptive: false,
       policy: 'Strict static',
-      availability: `${hardenedAvail.toFixed(1)}%`,
-      blastRadius: hardenedBlast.toFixed(2),
-      mttc: '0.0s',
+      availability: fmtPct(hardenedAvail),
+      blastRadius: fmtNum(hardenedBlast, 2),
+      mttc: hardenedAvail !== null ? '0.0s' : '—',
       mttcClass: 'text-slate-700',
-      rdi: '3.5',
-      outcome: 'Contained',
+      rdi: hardenedAvail !== null ? '—' : '—',
+      outcome: hardenedAvail !== null ? 'Contained' : simulationState,
       outcomeBadge: 'bg-slate-100 text-slate-700 border border-slate-200'
     },
     {
@@ -75,12 +95,12 @@ export const BenchmarkTable: React.FC<BenchmarkTableProps> = ({
       name: 'Experimental',
       isAdaptive: false,
       policy: 'AI tuning',
-      availability: `${experimentalAvail.toFixed(1)}%`,
-      blastRadius: experimentalBlast.toFixed(2),
-      mttc: '6.0s',
+      availability: fmtPct(experimentalAvail),
+      blastRadius: fmtNum(experimentalBlast, 2),
+      mttc: experimentalAvail !== null ? '6.0s' : '—',
       mttcClass: 'text-slate-700',
-      rdi: '25.2',
-      outcome: 'Contained',
+      rdi: experimentalAvail !== null ? '—' : '—',
+      outcome: experimentalAvail !== null ? 'Contained' : simulationState,
       outcomeBadge: 'bg-slate-100 text-slate-700 border border-slate-200'
     }
   ];
@@ -93,6 +113,15 @@ export const BenchmarkTable: React.FC<BenchmarkTableProps> = ({
           <h2 className="text-sm font-bold text-slate-900 tracking-tight">
             Black Sky CI/CD benchmark
           </h2>
+          <p className="text-[11px] text-slate-500 mt-0.5">
+            Experiment: <span className="font-mono">{experimentId}</span>
+            {runId ? ` · Run: ${runId}` : ''} · Status: <span className="font-mono font-semibold">{simulationState}</span>
+          </p>
+          {!hasAnyBenchmark && (
+            <p className="text-[11px] text-amber-700 mt-1" data-testid="no-benchmark-results">
+              No benchmark results available yet. Run a simulation to populate persisted metrics.
+            </p>
+          )}
           <div className="flex items-center gap-2 mt-2 text-xs text-slate-500 font-medium">
             <span className="text-[11px] text-slate-400 font-mono uppercase">VECTORS:</span>
             <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px]">Edge DDoS</span>

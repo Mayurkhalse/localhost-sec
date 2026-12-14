@@ -1,11 +1,11 @@
 import React from 'react';
 
 interface MetricsCardsProps {
-  adaptiveAvailability: number;
-  baselineAvailability: number;
-  containmentTime: number | string;
-  adaptiveBlastRadius: number;
-  baselineBlastRadius: number;
+  adaptiveAvailability: number | null;
+  baselineAvailability: number | null;
+  containmentTime: number | string | null;
+  adaptiveBlastRadius: number | null;
+  baselineBlastRadius: number | null;
 }
 
 export const MetricsCards: React.FC<MetricsCardsProps> = ({
@@ -15,8 +15,10 @@ export const MetricsCards: React.FC<MetricsCardsProps> = ({
   adaptiveBlastRadius,
   baselineBlastRadius
 }) => {
-  const diffPp = (adaptiveAvailability - baselineAvailability).toFixed(1);
-  const diffSign = (adaptiveAvailability - baselineAvailability) >= 0 ? '+' : '';
+  const hasDiff = adaptiveAvailability !== null && baselineAvailability !== null;
+  const diffNum = hasDiff ? adaptiveAvailability - baselineAvailability : 0;
+  const diffPp = hasDiff ? diffNum.toFixed(1) : '—';
+  const diffSign = hasDiff && diffNum >= 0 ? '+' : '';
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -27,7 +29,7 @@ export const MetricsCards: React.FC<MetricsCardsProps> = ({
             ADAPTIVE AVAILABILITY
           </span>
           <div className="text-3xl font-extrabold tracking-tight mt-1">
-            {adaptiveAvailability.toFixed(1)}%
+            {adaptiveAvailability !== null ? `${adaptiveAvailability.toFixed(1)}%` : '—'}
           </div>
         </div>
         <div className="text-[11px] font-semibold text-red-200 mt-3">
@@ -42,11 +44,11 @@ export const MetricsCards: React.FC<MetricsCardsProps> = ({
             AVAILABILITY DIFFERENCE
           </span>
           <div className="text-3xl font-extrabold text-slate-900 tracking-tight mt-1">
-            {diffSign}{diffPp} pp
+            {hasDiff ? `${diffSign}${diffPp} pp` : '—'}
           </div>
         </div>
         <div className="text-[11px] text-slate-500 mt-3">
-          Adaptive vs. baseline: {baselineAvailability.toFixed(1)}%
+          Adaptive vs. baseline: {baselineAvailability !== null ? `${baselineAvailability.toFixed(1)}%` : '—'}
         </div>
       </div>
 
@@ -57,11 +59,15 @@ export const MetricsCards: React.FC<MetricsCardsProps> = ({
             TIME TO CONTAIN
           </span>
           <div className="text-3xl font-extrabold text-slate-900 tracking-tight mt-1">
-            {typeof containmentTime === 'number' ? `${containmentTime.toFixed(1)}s` : containmentTime}
+            {containmentTime === null
+              ? '—'
+              : typeof containmentTime === 'number'
+                ? `${containmentTime.toFixed(1)}s`
+                : containmentTime}
           </div>
         </div>
         <div className="text-[11px] text-slate-500 mt-3">
-          Adaptive: lateral pivot contained
+          {containmentTime !== null ? 'Adaptive: lateral pivot contained' : 'Awaiting simulation run'}
         </div>
       </div>
 
@@ -72,11 +78,11 @@ export const MetricsCards: React.FC<MetricsCardsProps> = ({
             ADAPTIVE BLAST RADIUS
           </span>
           <div className="text-3xl font-extrabold text-slate-900 tracking-tight mt-1">
-            {adaptiveBlastRadius.toFixed(2)}
+            {adaptiveBlastRadius !== null ? adaptiveBlastRadius.toFixed(2) : '—'}
           </div>
         </div>
         <div className="text-[11px] text-slate-500 mt-3">
-          Baseline blast radius: {baselineBlastRadius.toFixed(2)}
+          Baseline blast radius: {baselineBlastRadius !== null ? baselineBlastRadius.toFixed(2) : '—'}
         </div>
       </div>
     </div>

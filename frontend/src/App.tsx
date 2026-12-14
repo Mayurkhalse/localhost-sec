@@ -35,7 +35,7 @@ import {
   subscribeToTelemetry,
   switchOrganization,
 } from './services/api';
-import { ExperimentReport, EnforcedPolicy } from './types';
+import { ExperimentReport, EnforcedPolicy, SimulationState } from './types';
 
 export const App: React.FC = () => {
   const [currentTab, setCurrentTab] = useState<string>('overview');
@@ -44,25 +44,28 @@ export const App: React.FC = () => {
   const [selectedEnvironment, setSelectedEnvironment] = useState<string>('all');
   const [selectedModalInstance, setSelectedModalInstance] = useState<string | null>(null);
   
-  // Real-time telemetry state
-  const [currentStep, setCurrentStep] = useState<number>(100);
-  const [currentEpisode, setCurrentEpisode] = useState<number>(1);
-  const [simTime, setSimTime] = useState<number>(100.0);
+  // Real-time telemetry state (never seeded with fabricated defaults)
+  const [simulationState, setSimulationState] = useState<SimulationState>('NOT_STARTED');
+  const [simulationError, setSimulationError] = useState<string | null>(null);
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [currentStep, setCurrentStep] = useState<number>(0);
+  const [currentEpisode, setCurrentEpisode] = useState<number>(0);
+  const [simTime, setSimTime] = useState<number>(0);
 
-  // Availability & Metrics
-  const [baselineAvail, setBaselineAvail] = useState<number>(39.8);
-  const [adaptiveAvail, setAdaptiveAvail] = useState<number>(98.2);
-  const [hardenedAvail, setHardenedAvail] = useState<number>(96.5);
-  const [experimentalAvail, setExperimentalAvail] = useState<number>(74.8);
+  // Availability & Metrics (null until backend/WebSocket delivers real run data)
+  const [baselineAvail, setBaselineAvail] = useState<number | null>(null);
+  const [adaptiveAvail, setAdaptiveAvail] = useState<number | null>(null);
+  const [hardenedAvail, setHardenedAvail] = useState<number | null>(null);
+  const [experimentalAvail, setExperimentalAvail] = useState<number | null>(null);
 
-  const [baselineBlast, setBaselineBlast] = useState<number>(0.12);
-  const [adaptiveBlast, setAdaptiveBlast] = useState<number>(0.00);
-  const [hardenedBlast, setHardenedBlast] = useState<number>(0.00);
-  const [experimentalBlast, setExperimentalBlast] = useState<number>(0.00);
+  const [baselineBlast, setBaselineBlast] = useState<number | null>(null);
+  const [adaptiveBlast, setAdaptiveBlast] = useState<number | null>(null);
+  const [hardenedBlast, setHardenedBlast] = useState<number | null>(null);
+  const [experimentalBlast, setExperimentalBlast] = useState<number | null>(null);
 
-  const [adaptiveContainment, setAdaptiveContainment] = useState<string | number>('0.0s');
-  const [rdiAdaptive, setRdiAdaptive] = useState<number>(1.8);
-  const [rdiBaseline, setRdiBaseline] = useState<number>(48.2);
+  const [adaptiveContainment, setAdaptiveContainment] = useState<string | number | null>(null);
+  const [rdiAdaptive, setRdiAdaptive] = useState<number | null>(null);
+  const [rdiBaseline, setRdiBaseline] = useState<number | null>(null);
 
   // Policy & AI
   const [enforcedPolicy, setEnforcedPolicy] = useState<EnforcedPolicy | undefined>();
@@ -130,25 +133,59 @@ export const App: React.FC = () => {
       loadWorkspaceContext();
       setTenantEpoch((v) => v + 1);
     });
-    fetchExperimentReport('exp-live')
-      .then((data) => {
-        setReport(data);
-        if (data.benchmark_summary) {
-          const bs = data.benchmark_summary;
-          if (bs.env_a_baseline) setBaselineAvail(parseFloat(bs.env_a_baseline.availability) || 39.8);
-          if (bs.env_b_adaptive) setAdaptiveAvail(parseFloat(bs.env_b_adaptive.availability) || 98.2);
-          if (bs.env_c_hardened) setHardenedAvail(parseFloat(bs.env_c_hardened.availability) || 96.5);
-          if (bs.env_d_experimental) setExperimentalAvail(parseFloat(bs.env_d_experimental.availability) || 74.8);
+    const applyReportData = (data: ExperimentReport) => {
+      const normStatus = (data.status || 'NOT_STARTED').toUpperCase();
+      if (normStatus === 'NOT_STARTED') {
+        setSimulationState('NOT_STARTED');
+        setReport(null);
+        setActiveRunId(null);
+        setSimulationError(null);
+        return;
+      }
+      if (normStatus === 'COMPLETED' || normStatus === 'RUNNING' || normStatus === 'QUEUED' || normStatus === 'FAILED') {
+        setSimulationState(normStatus as SimulationState);
+      }
+      setActiveRunId(data.run_id ?? null);
+      setSimulationError(data.error ?? null);
+      setReport(data);
+      const bs = data.benchmark_summary;
+      if (bs) {
+        const parseAvail = (val?: string) => {
+          if (!val) return null;
+          const n = parseFloat(val);
+          return Number.isFinite(n) ? n : null;
+        };
+        if (bs.env_a_baseline) {
+          setBaselineAvail(parseAvail(bs.env_a_baseline.availability));
+          if (typeof bs.env_a_baseline.blast_radius === 'number') setBaselineBlast(bs.env_a_baseline.blast_radius);
         }
-      })
-      .catch((err) => {
-        console.warn('Backend report offline or using fallback values:', err);
+        if (bs.env_b_adaptive) {
+          setAdaptiveAvail(parseAvail(bs.env_b_adaptive.availability));
+          if (typeof bs.env_b_adaptive.blast_radius === 'number') setAdaptiveBlast(bs.env_b_adaptive.blast_radius);
+          if (bs.env_b_adaptive.mttc) setAdaptiveContainment(bs.env_b_adaptive.mttc);
+        }
+        if (bs.env_c_hardened) {
+          setHardenedAvail(parseAvail(bs.env_c_hardened.availability));
+          if (typeof bs.env_c_hardened.blast_radius === 'number') setHardenedBlast(bs.env_c_hardened.blast_radius);
+        }
+        if (bs.env_d_experimental) {
+          setExperimentalAvail(parseAvail(bs.env_d_experimental.availability));
+          if (typeof bs.env_d_experimental.blast_radius === 'number') setExperimentalBlast(bs.env_d_experimental.blast_radius);
+        }
+      }
+    };
+
+    fetchExperimentReport('exp-live')
+      .then(applyReportData)
+      .catch(() => {
+        setSimulationState('NOT_STARTED');
       });
 
     // Initial training status check
     fetchTrainingStatus('exp-live')
       .then((st) => {
         setIsRunning(st.is_running);
+        if (st.is_running) setSimulationState('RUNNING');
       })
       .catch(() => {});
     return () => {
@@ -161,6 +198,8 @@ export const App: React.FC = () => {
     const unsubscribe = subscribeToTelemetry('exp-live', (data) => {
       if (data.event_type === 'environment.telemetry' && data.workers) {
         setIsRunning(true);
+        setSimulationState('RUNNING');
+        setSimulationError(null);
         setCurrentStep(data.step);
         setCurrentEpisode(data.episode);
         setSimTime(data.step * 1.0);
@@ -191,8 +230,14 @@ export const App: React.FC = () => {
         }
       } else if (data.event_type === 'experiment.completed') {
         setIsRunning(false);
+        setSimulationState('COMPLETED');
         // Refresh comprehensive report
-        fetchExperimentReport('exp-live').then(setReport).catch(() => {});
+        fetchExperimentReport('exp-live')
+          .then((d) => {
+            setReport(d);
+            setActiveRunId(d.run_id ?? null);
+          })
+          .catch(() => {});
       }
     });
 
@@ -241,17 +286,38 @@ export const App: React.FC = () => {
   const handleRunSimulation = async (scenario?: string) => {
     const sc = scenario || selectedScenario;
     try {
+      // Clear previous run metrics so stale results never leak into a new run
+      setBaselineAvail(null);
+      setAdaptiveAvail(null);
+      setHardenedAvail(null);
+      setExperimentalAvail(null);
+      setBaselineBlast(null);
+      setAdaptiveBlast(null);
+      setHardenedBlast(null);
+      setExperimentalBlast(null);
+      setAdaptiveContainment(null);
+      setRdiAdaptive(null);
+      setRdiBaseline(null);
+      setEnforcedPolicy(undefined);
+      setReport(null);
+      setActiveRunId(null);
+      setSimulationError(null);
+      setSimulationState('QUEUED');
       setIsRunning(true);
-      await startSimulation({
+      const started = await startSimulation({
         experiment_id: 'exp-live',
         scenario_name: sc,
         max_episodes: 2,
         steps_per_episode: 50,
         use_docker: false
       });
+      if (started?.run_id) setActiveRunId(String(started.run_id));
+      setSimulationState('RUNNING');
     } catch (e) {
       console.error('Failed to trigger simulation:', e);
       setIsRunning(false);
+      setSimulationState('FAILED');
+      setSimulationError(e instanceof Error ? e.message : 'Failed to start simulation');
       throw e;
     }
   };
@@ -339,6 +405,45 @@ export const App: React.FC = () => {
           <main className="p-8 space-y-8 max-w-7xl pb-24">
             {currentTab === 'overview' && (
               <>
+                {/* Simulation State Banner */}
+                {simulationState === 'NOT_STARTED' && (
+                  <div
+                    data-testid="simulation-empty-state"
+                    className="bg-slate-50 border border-slate-200 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3 text-xs"
+                  >
+                    <div>
+                      <span className="font-bold text-slate-900">No simulation results available.</span>{' '}
+                      <span className="text-slate-600">Run a simulation to generate persisted metrics.</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRunSimulation()}
+                      className="px-3 py-1.5 rounded bg-[#dc2626] text-white font-semibold hover:bg-red-700"
+                    >
+                      Run simulation
+                    </button>
+                  </div>
+                )}
+                {simulationState === 'FAILED' && (
+                  <div
+                    role="alert"
+                    data-testid="simulation-failed-state"
+                    className="bg-red-50 border border-red-200 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-red-800"
+                  >
+                    <div>
+                      <span className="font-bold">Simulation failed:</span>{' '}
+                      <span>{simulationError || 'Unexpected execution failure.'}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRunSimulation()}
+                      className="px-3 py-1.5 rounded bg-[#dc2626] text-white font-semibold hover:bg-red-700"
+                    >
+                      Retry simulation
+                    </button>
+                  </div>
+                )}
+
                 {/* 0. Unified Platform Health & Cross-Domain Operations Summary */}
                 <div className="bg-white border border-slate-200 rounded-lg p-4 shadow-2xs flex flex-wrap items-center justify-between gap-4 text-xs">
                   <div className="flex items-center gap-3">
@@ -382,6 +487,9 @@ export const App: React.FC = () => {
                   hardenedBlast={hardenedBlast}
                   experimentalBlast={experimentalBlast}
                   adaptiveContainment={adaptiveContainment}
+                  simulationState={simulationState}
+                  experimentId="exp-live"
+                  runId={activeRunId}
                   onSelectInstance={handleSelectInstance}
                   selectedInstanceId={selectedModalInstance}
                 />
@@ -407,6 +515,9 @@ export const App: React.FC = () => {
                   mttcAdaptive={adaptiveContainment}
                   rdiAdaptive={rdiAdaptive}
                   rdiBaseline={rdiBaseline}
+                  simulationState={simulationState}
+                  experimentId="exp-live"
+                  runId={activeRunId}
                   onSelectInstance={handleSelectInstance}
                 />
 
@@ -475,6 +586,9 @@ export const App: React.FC = () => {
                   mttcAdaptive={adaptiveContainment}
                   rdiAdaptive={rdiAdaptive}
                   rdiBaseline={rdiBaseline}
+                  simulationState={simulationState}
+                  experimentId="exp-live"
+                  runId={activeRunId}
                   onSelectInstance={handleSelectInstance}
                 />
                 <BenchmarkVisualizations 
@@ -496,7 +610,7 @@ export const App: React.FC = () => {
             {currentTab === 'ai-reasoning' && (
               <AiReasoningView
                 key={`ai-${tenantEpoch}`}
-                explanation={report?.gemma_ai_explanation}
+                explanation={report?.gemma_ai_explanation ?? undefined}
               />
             )}
 
@@ -570,10 +684,10 @@ export const App: React.FC = () => {
             setSelectedModalInstance(null);
             setSelectedEnvironment('all');
           }}
-          availability={getModalAvailability()}
-          blastRadius={getModalBlastRadius()}
-          containment={getModalContainment()}
-          rdi={getModalRdi()}
+          availability={getModalAvailability() ?? 0}
+          blastRadius={getModalBlastRadius() ?? 0}
+          containment={getModalContainment() ?? '—'}
+          rdi={getModalRdi() ?? 0}
           simTime={simTime}
           step={currentStep}
           enforcedPolicy={enforcedPolicy}

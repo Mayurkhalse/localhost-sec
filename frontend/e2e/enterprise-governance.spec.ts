@@ -16,7 +16,7 @@ test.describe('Sprint 08 Enterprise Governance & Audit Explorer E2E', () => {
     await page.getByPlaceholder('Username').fill(username);
     await page.getByPlaceholder('Password').fill(password);
     await page.getByRole('button', { name: /Sign in/i }).click();
-    await expect(page.getByText(new RegExp(username))).toBeVisible();
+    await expect(page.getByText(new RegExp(username)).first()).toBeVisible();
 
     await page.getByRole('button', { name: 'Investigations' }).click();
     await expect(page.getByText(/Enterprise Audit Explorer/i)).toBeVisible();

@@ -19,7 +19,7 @@ test.describe('Sprint 07 Threat Hunting & Investigation Workbench E2E', () => {
     await page.getByPlaceholder('Username').fill(username);
     await page.getByPlaceholder('Password').fill(password);
     await page.getByRole('button', { name: /Sign in/i }).click();
-    await expect(page.getByText(new RegExp(username))).toBeVisible();
+    await expect(page.getByText(new RegExp(username)).first()).toBeVisible();
 
     await page.getByRole('button', { name: 'Investigations' }).click();
     await expect(page.getByText(/Proactive Threat Hunting/i)).toBeVisible();

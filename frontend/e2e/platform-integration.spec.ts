@@ -29,7 +29,7 @@ test.describe('Sprint 05.1 Unified Platform Workflow E Operator E2E', () => {
     await page.getByPlaceholder('Username').fill(username);
     await page.getByPlaceholder('Password').fill(password);
     await page.getByRole('button', { name: /Sign in/i }).click();
-    await expect(page.getByText(new RegExp(username))).toBeVisible();
+    await expect(page.getByText(new RegExp(username)).first()).toBeVisible();
 
     // Return to Overview and verify authenticated PlatformOverview strip
     await page.getByRole('button', { name: 'Overview' }).click();

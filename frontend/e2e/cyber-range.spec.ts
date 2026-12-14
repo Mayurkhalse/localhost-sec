@@ -23,7 +23,7 @@ test.describe('Cyber-Range View E2E (Real Auth + Docker)', () => {
     await page.getByPlaceholder('Username').fill(`pw_v_${suffix}`);
     await page.getByPlaceholder('Password').fill(password);
     await page.getByRole('button', { name: /Sign in/i }).click();
-    await expect(page.getByText(new RegExp(`pw_v_${suffix}`))).toBeVisible();
+    await expect(page.getByText(new RegExp(`pw_v_${suffix}`)).first()).toBeVisible();
     await expect(page.getByRole('button', { name: /Create Cyber-Range/i })).toHaveCount(0);
 
     // Sign out

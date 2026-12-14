@@ -621,3 +621,173 @@ export async function collaborateOnInvestigation(
   if (!res.ok) throw new Error('Failed to update investigation collaboration');
   return res.json();
 }
+
+// =========================================================================
+// Sprint 11: Advanced Autonomous Defense Intelligence API
+// =========================================================================
+
+export async function fetchAutonomyPolicy() {
+  const res = await fetch(`${API_BASE}/autonomous/autonomy-policy`, {
+    headers: authHeaders(),
+  });
+  if (!res.ok) throw new Error('Failed to fetch autonomy policy');
+  return res.json();
+}
+
+export async function updateAutonomyPolicy(payload: {
+  max_autonomy_level: string;
+  require_human_approval_for_execution: boolean;
+}) {
+  const res = await fetch(`${API_BASE}/autonomous/autonomy-policy`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to update autonomy policy');
+  }
+  return res.json();
+}
+
+export async function generateAttackForecasts(payload: {
+  incident_id?: string;
+  investigation_id?: string;
+  horizon_hours?: number;
+}) {
+  const res = await fetch(`${API_BASE}/autonomous/forecasts/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ horizon_hours: 24, ...payload }),
+  });
+  if (!res.ok) throw new Error('Failed to generate attack forecasts');
+  return res.json();
+}
+
+export async function fetchAttackForecasts(limit = 25) {
+  const res = await fetch(`${API_BASE}/autonomous/forecasts?limit=${limit}`, {
+    headers: authHeaders(),
+  });
+  if (!res.ok) throw new Error('Failed to fetch attack forecasts');
+  return res.json();
+}
+
+export async function evaluateDefenseStrategies(payload: {
+  incident_id?: string;
+  investigation_id?: string;
+}) {
+  const res = await fetch(`${API_BASE}/autonomous/strategies/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error('Failed to evaluate defense strategies');
+  return res.json();
+}
+
+export async function fetchStrategyEvaluations(limit = 25) {
+  const res = await fetch(`${API_BASE}/autonomous/strategies?limit=${limit}`, {
+    headers: authHeaders(),
+  });
+  if (!res.ok) throw new Error('Failed to fetch strategy evaluations');
+  return res.json();
+}
+
+export async function evaluateAdaptivePolicy(payload: {
+  policy_version: string;
+  baseline_version?: string;
+  evaluation_dataset?: string;
+  candidate_policy: Record<string, unknown>;
+}) {
+  const res = await fetch(`${API_BASE}/autonomous/policies/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error('Failed to evaluate adaptive policy');
+  return res.json();
+}
+
+export async function promoteAdaptivePolicy(policyEvalId: string) {
+  const res = await fetch(`${API_BASE}/autonomous/policies/${policyEvalId}/promote`, {
+    method: 'POST',
+    headers: authHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to promote adaptive policy');
+  }
+  return res.json();
+}
+
+export async function rollbackAdaptivePolicy(policyEvalId: string) {
+  const res = await fetch(`${API_BASE}/autonomous/policies/${policyEvalId}/rollback`, {
+    method: 'POST',
+    headers: authHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to rollback adaptive policy');
+  }
+  return res.json();
+}
+
+export async function fetchAdaptivePolicies(limit = 25) {
+  const res = await fetch(`${API_BASE}/autonomous/policies?limit=${limit}`, {
+    headers: authHeaders(),
+  });
+  if (!res.ok) throw new Error('Failed to fetch adaptive policies');
+  return res.json();
+}
+
+export async function startAutonomousWorkflow(payload: {
+  idempotency_key: string;
+  requested_level?: string;
+  incident_id?: string;
+  target_entity?: string;
+  include_ai?: boolean;
+}) {
+  const res = await fetch(`${API_BASE}/autonomous/workflows`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ requested_level: 'RECOMMEND', target_entity: 'app_api', include_ai: false, ...payload }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to start autonomous workflow');
+  }
+  return res.json();
+}
+
+export async function fetchAutonomousWorkflows(limit = 25) {
+  const res = await fetch(`${API_BASE}/autonomous/workflows?limit=${limit}`, {
+    headers: authHeaders(),
+  });
+  if (!res.ok) throw new Error('Failed to fetch autonomous workflows');
+  return res.json();
+}
+
+export async function cancelAutonomousWorkflow(workflowId: string) {
+  const res = await fetch(`${API_BASE}/autonomous/workflows/${workflowId}/cancel`, {
+    method: 'POST',
+    headers: authHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to cancel autonomous workflow');
+  }
+  return res.json();
+}
+
+export async function explainAutonomousIncident(incidentId: string) {
+  const res = await fetch(`${API_BASE}/autonomous/explain`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ incident_id: incidentId }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to explain autonomous incident');
+  }
+  return res.json();
+}

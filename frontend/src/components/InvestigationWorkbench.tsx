@@ -15,6 +15,7 @@ import {
   recommendAdaptiveDefense,
   runInvestigation,
 } from '../services/api';
+import { AutonomousIntelligencePanel } from './AutonomousIntelligencePanel';
 
 interface HuntItem {
   hunt_id: string;
@@ -450,6 +451,11 @@ export const InvestigationWorkbench: React.FC = () => {
               )}
             </div>
           </div>
+
+          <AutonomousIntelligencePanel
+            selectedInvestigationId={activeReport?.investigation_id}
+            userRole={user?.permissions?.includes('organization:manage') ? 'ADMIN' : 'ANALYST'}
+          />
         </>
       )}
     </div>

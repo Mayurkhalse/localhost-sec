@@ -28,7 +28,13 @@ class ThreatIntelligenceService:
         self.cache = cache or ThreatIntelCache()
         self._last_latency_ms = 0.0
 
-    def lookup(self, indicator: str, indicator_type: str = "ip", bypass_cache: bool = False) -> IntelEnrichmentResult:
+    def lookup(
+        self,
+        indicator: str,
+        indicator_type: str = "ip",
+        bypass_cache: bool = False,
+        scope: Optional[str] = None,
+    ) -> IntelEnrichmentResult:
         norm_ind = (indicator or "").strip()
         if not norm_ind or len(norm_ind) > 512:
             raise ValueError("Indicator must be 1..512 non-whitespace characters")
@@ -40,7 +46,7 @@ class ThreatIntelligenceService:
 
         t0 = time.monotonic()
         if not bypass_cache:
-            cached = self.cache.get(norm_ind, norm_type)
+            cached = self.cache.get(norm_ind, norm_type, scope=scope)
             if cached is not None:
                 self._last_latency_ms = round((time.monotonic() - t0) * 1000.0, 3)
                 return cached
@@ -68,7 +74,7 @@ class ThreatIntelligenceService:
 
         # Do not cache transient error/degraded/expired responses as valid intelligence
         if res.status == "ok":
-            self.cache.set(res)
+            self.cache.set(res, scope=scope)
 
         self._last_latency_ms = round((time.monotonic() - t0) * 1000.0, 3)
         return res

@@ -29,10 +29,12 @@ def lookup_indicator(
     indicator: str = Query(..., min_length=1, max_length=512),
     indicator_type: str = Query("ip"),
     bypass_cache: bool = Query(False),
-    _: AuthenticatedUser = Depends(require_permission("incidents:view")),
+    user: AuthenticatedUser = Depends(require_permission("incidents:view")),
 ) -> Dict[str, Any]:
     try:
-        return intel_service.lookup(indicator, indicator_type=indicator_type, bypass_cache=bypass_cache).model_dump()
+        return intel_service.lookup(
+            indicator, indicator_type=indicator_type, bypass_cache=bypass_cache, scope=user.tenant_id
+        ).model_dump()
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -48,13 +50,18 @@ def intelligence_health(
 def invalidate_intel_cache(
     indicator: str = Query(..., min_length=1, max_length=512),
     indicator_type: str = Query("ip"),
-    _: AuthenticatedUser = Depends(require_permission("intelligence:manage")),
+    user: AuthenticatedUser = Depends(require_permission("intelligence:manage")),
 ) -> Dict[str, Any]:
     norm_type = indicator_type.strip().lower()
     if norm_type not in VALID_INDICATOR_TYPES:
         raise HTTPException(status_code=400, detail=f"Unsupported indicator_type '{indicator_type}'")
-    removed = intel_service.cache.invalidate(indicator, norm_type)
-    return {"invalidated": removed, "indicator": indicator.strip(), "indicator_type": norm_type}
+    removed = intel_service.cache.invalidate(indicator, norm_type, scope=user.tenant_id)
+    return {
+        "invalidated": removed,
+        "indicator": indicator.strip(),
+        "indicator_type": norm_type,
+        "tenant_id": user.tenant_id,
+    }
 
 
 @router.get("/rules")

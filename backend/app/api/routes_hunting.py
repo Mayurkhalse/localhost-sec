@@ -128,10 +128,11 @@ def execute_hunt(
     scope_id: Optional[str] = Query(None, max_length=128),
     limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
-    _: AuthenticatedUser = Depends(require_permission("defense:propose")),
+    user: AuthenticatedUser = Depends(require_permission("defense:propose")),
 ) -> Dict[str, Any]:
+    eff_scope = _resolve_tenant_scope(user, scope_id)
     try:
-        return threat_hunting_engine.execute_hunt(db, hunt_id, scope_id=scope_id, limit=limit).model_dump()
+        return threat_hunting_engine.execute_hunt(db, hunt_id, scope_id=eff_scope, limit=limit).model_dump()
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
     except KeyError as exc:

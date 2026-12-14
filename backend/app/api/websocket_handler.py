@@ -6,6 +6,7 @@ using independent bounded per-client asyncio.Queues backed by Redis Pub/Sub.
 
 import asyncio
 import logging
+import uuid
 from datetime import datetime, timezone
 from typing import Optional, Set
 
@@ -13,6 +14,8 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from backend.app.auth.security import decode_access_token, permissions_for_roles
 from backend.app.telemetry.redis_broker import broker
+from backend.db.models import Organization, OrganizationMembership, User
+from backend.db.postgres import SessionLocal
 
 router = APIRouter(tags=["WebSockets"])
 logger = logging.getLogger("localhost.ws")
@@ -55,10 +58,30 @@ def _authorize_ws(websocket: WebSocket, required_permission: str = "telemetry:vi
         claims = decode_access_token(token)
         raw_roles = claims.get("roles")
         roles = [str(r) for r in raw_roles] if isinstance(raw_roles, list) else []
+        sub_str = str(claims.get("sub") or "")
+        uid = uuid.UUID(sub_str)
+
+        db = SessionLocal()
+        try:
+            u = db.query(User).filter_by(user_id=uid).first()
+            if u is not None and not u.is_active:
+                return None
+            mem = db.query(OrganizationMembership).filter_by(user_id=uid, status="ACTIVE").first()
+            if mem:
+                org = db.query(Organization).filter_by(org_id=mem.org_id).first()
+                if not org or org.status != "ACTIVE":
+                    return None
+                roles = [mem.role_name.upper()]
+            elif db.query(OrganizationMembership).filter_by(user_id=uid).first() is not None:
+                # Membership revoked/suspended
+                return None
+        finally:
+            db.close()
+
         perms = permissions_for_roles(roles)
         if required_permission not in perms:
             return None
-        return str(claims.get("sub") or "authenticated")
+        return sub_str or "authenticated"
     except Exception:
         return None
 

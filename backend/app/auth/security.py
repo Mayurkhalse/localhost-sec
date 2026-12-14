@@ -267,13 +267,23 @@ def get_current_user(
         org_id = str(org_row.org_id)
         eff_roles = [mem.role_name.upper()]
     else:
-        # Derive default org if user has an active organization membership
-        mem = db.query(OrganizationMembership).filter_by(user_id=uid, status="ACTIVE").first()
-        if mem:
-            org_row = db.query(Organization).filter_by(org_id=mem.org_id).first()
-            if org_row and org_row.status == "ACTIVE":
-                tenant_id = org_row.slug
-                org_id = str(org_row.org_id)
+        # Derive default org if user has an active organization membership;
+        # if the token or user had org memberships and none are active, fail closed (revoked/suspended).
+        active_mem = db.query(OrganizationMembership).filter_by(user_id=uid, status="ACTIVE").first()
+        if active_mem:
+            org_row = db.query(Organization).filter_by(org_id=active_mem.org_id).first()
+            if not org_row or org_row.status != "ACTIVE":
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization is not active")
+            tenant_id = org_row.slug
+            org_id = str(org_row.org_id)
+            eff_roles = [active_mem.role_name.upper()]
+        else:
+            any_mem = db.query(OrganizationMembership).filter_by(user_id=uid).first()
+            if any_mem is not None or tenant_id != "default":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Organization membership revoked or suspended",
+                )
 
     return AuthenticatedUser(
         user_id=user_id_str,

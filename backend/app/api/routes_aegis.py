@@ -3,6 +3,7 @@ FastAPI Routes for AEGIS Detection, Correlation, and Defense State Machine (/api
 Protected by RBAC.
 """
 
+import uuid
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -17,10 +18,18 @@ from backend.app.aegis.detection_engine import detection_engine
 from backend.app.aegis.risk_scoring import risk_scorer
 from backend.app.auth.security import AuthenticatedUser, require_permission
 from backend.app.schemas.models import DefensiveActionProposal
-from backend.db.models import SecurityIncident, TechniqueDetection
+from backend.db.models import InvestigationRecord, SecurityIncident, TechniqueDetection
 from backend.db.postgres import get_db
 
 router = APIRouter(prefix="/api/v1/aegis", tags=["AEGIS Detection & Defense"])
+
+
+def _aegis_tenant_scope(user: AuthenticatedUser, requested_scope: Optional[str]) -> str:
+    if user.tenant_id != "default":
+        if requested_scope and requested_scope.strip() not in ("default", user.tenant_id):
+            raise HTTPException(status_code=403, detail="Cross-tenant scope access denied")
+        return user.tenant_id
+    return requested_scope.strip() if requested_scope else "default"
 
 
 class TelemetryIngestRequest(BaseModel):
@@ -187,11 +196,12 @@ class AdaptiveRecommendRequest(BaseModel):
 def evaluate_behavioral_anomaly(
     req: EvaluateAnomalyRequest,
     db: Session = Depends(get_db),
-    _: AuthenticatedUser = Depends(require_permission("defense:propose")),
+    user: AuthenticatedUser = Depends(require_permission("defense:propose")),
 ) -> Dict[str, Any]:
+    eff_scope = _aegis_tenant_scope(user, req.scope_id)
     return behavioral_engine.evaluate_metric(
         db=db,
-        scope_id=req.scope_id,
+        scope_id=eff_scope,
         entity=req.entity,
         metric_name=req.metric_name,
         observed_value=req.observed_value,
@@ -205,17 +215,25 @@ def list_behavioral_anomalies(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
-    _: AuthenticatedUser = Depends(require_permission("incidents:view")),
+    user: AuthenticatedUser = Depends(require_permission("incidents:view")),
 ) -> List[Dict[str, Any]]:
-    return behavioral_engine.list_anomalies(db, scope_id=scope_id, limit=limit, offset=offset)
+    eff_scope = _aegis_tenant_scope(user, scope_id) if (scope_id or user.tenant_id != "default") else None
+    return behavioral_engine.list_anomalies(db, scope_id=eff_scope, limit=limit, offset=offset)
 
 
 @router.post("/adaptive-defense/recommend")
 def recommend_adaptive_defense(
     req: AdaptiveRecommendRequest,
     db: Session = Depends(get_db),
-    _: AuthenticatedUser = Depends(require_permission("defense:propose")),
+    user: AuthenticatedUser = Depends(require_permission("defense:propose")),
 ) -> Dict[str, Any]:
+    if req.investigation_id and user.tenant_id != "default":
+        try:
+            inv_row = db.query(InvestigationRecord).filter_by(investigation_id=uuid.UUID(req.investigation_id)).first()
+            if inv_row and inv_row.scope_id and inv_row.scope_id != user.tenant_id:
+                raise HTTPException(status_code=403, detail="Cross-tenant investigation recommendation denied")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid investigation_id: {exc}")
     try:
         return adaptive_defense_service.recommend_and_propose(
             db=db,

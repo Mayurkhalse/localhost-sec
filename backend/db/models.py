@@ -709,6 +709,83 @@ class AdaptiveDefenseRecommendation(Base):
 
 
 # ============================================================================
+# DOMAIN 7: SPRINT 08 ENTERPRISE MULTI-TENANCY, DURABLE AUDIT & RETENTION
+# ============================================================================
+
+
+class Organization(Base):
+    __tablename__ = "organizations"
+
+    org_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    slug: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)  # ACTIVE | SUSPENDED | ARCHIVED
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class OrganizationMembership(Base):
+    __tablename__ = "organization_memberships"
+
+    membership_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("organizations.org_id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
+    role_name: Mapped[str] = mapped_column(String(64), default="VIEWER", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)  # ACTIVE | REMOVED
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class EnterpriseAuditEvent(Base):
+    __tablename__ = "enterprise_audit_events"
+
+    event_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[str] = mapped_column(String(128), default="default", nullable=False)
+    actor_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    actor_username: Mapped[str] = mapped_column(String(128), nullable=False)
+    action: Mapped[str] = mapped_column(String(128), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    resource_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    correlation_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    outcome: Mapped[str] = mapped_column(String(32), default="SUCCESS", nullable=False)
+    before_state: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    after_state: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    source: Mapped[str] = mapped_column(String(64), default="api", nullable=False)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class RetentionPolicy(Base):
+    __tablename__ = "retention_policies"
+
+    policy_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    retention_days: Mapped[int] = mapped_column(Integer, default=90, nullable=False)
+    legal_hold: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    updated_by: Mapped[str] = mapped_column(String(128), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class InvestigationCollaboration(Base):
+    __tablename__ = "investigation_collaborations"
+
+    collab_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("investigation_records.investigation_id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    tenant_id: Mapped[str] = mapped_column(String(128), default="default", nullable=False)
+    owner_username: Mapped[str] = mapped_column(String(128), nullable=False)
+    assigned_analysts: Mapped[List[str]] = mapped_column(JSON, default=list, nullable=False)
+    priority: Mapped[str] = mapped_column(String(16), default="MEDIUM", nullable=False)
+    internal_notes: Mapped[List[Dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    resolution_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    closed_by: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    closed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+# ============================================================================
 # PERFORMANCE INDEXES
 # ============================================================================
 
@@ -721,3 +798,6 @@ Index("idx_incident_corr_key", SecurityIncident.correlation_key)
 Index("idx_hunt_scope_time", HuntRecord.scope_id, HuntRecord.created_at)
 Index("idx_anomaly_scope_entity", AnomalyRecord.scope_id, AnomalyRecord.entity, AnomalyRecord.detected_at)
 Index("idx_investigation_scope_status", InvestigationRecord.scope_id, InvestigationRecord.status)
+Index("idx_org_member_lookup", OrganizationMembership.org_id, OrganizationMembership.user_id)
+Index("idx_enterprise_audit_tenant_time", EnterpriseAuditEvent.tenant_id, EnterpriseAuditEvent.recorded_at)
+Index("idx_retention_tenant_type", RetentionPolicy.tenant_id, RetentionPolicy.resource_type)

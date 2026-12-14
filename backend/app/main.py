@@ -50,6 +50,7 @@ from backend.app.api.routes_aegis import router as router_aegis
 from backend.app.api.routes_approvals import router as router_approvals
 
 from backend.app.api.routes_ai import router as router_ai
+from backend.app.api.routes_enterprise import router as router_enterprise
 from backend.app.api.routes_hunting import router_attack_graph, router_hunting, router_investigations
 from backend.app.api.routes_intelligence import router as router_intelligence
 from backend.app.api.routes_platform import router as router_platform
@@ -157,6 +158,7 @@ app.include_router(router_platform)
 app.include_router(router_hunting)
 app.include_router(router_attack_graph)
 app.include_router(router_investigations)
+app.include_router(router_enterprise)
 
 
 frontend_dist_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "dist"))

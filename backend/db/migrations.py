@@ -102,6 +102,25 @@ def _migration_005_sprint_07_threat_hunting_tables(engine: Engine) -> None:
         )
 
 
+def _migration_006_sprint_08_enterprise_governance(engine: Engine) -> None:
+    """Creates Sprint 08 multi-tenant, durable audit, and retention indexes."""
+    with engine.begin() as conn:
+        conn.execute(
+            text("CREATE INDEX IF NOT EXISTS idx_org_member_lookup ON organization_memberships (org_id, user_id)")
+        )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS idx_enterprise_audit_tenant_time "
+                "ON enterprise_audit_events (tenant_id, recorded_at)"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS idx_retention_tenant_type ON retention_policies (tenant_id, resource_type)"
+            )
+        )
+
+
 MIGRATIONS: List[Tuple[str, str, Callable[[Engine], None]]] = [
     (
         "001_nullable_evaluation_metrics",
@@ -127,6 +146,11 @@ MIGRATIONS: List[Tuple[str, str, Callable[[Engine], None]]] = [
         "005_sprint_07_threat_hunting_tables",
         "Add Sprint 07 threat hunting, anomaly, and investigation indexes",
         _migration_005_sprint_07_threat_hunting_tables,
+    ),
+    (
+        "006_sprint_08_enterprise_governance",
+        "Add Sprint 08 multi-tenant organization, durable audit, and retention indexes",
+        _migration_006_sprint_08_enterprise_governance,
     ),
 ]
 

@@ -7,12 +7,15 @@ from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 from backend.app.aegis.detection_engine import detection_engine
 from backend.app.ai_security.mitre_context import get_mitre_coverage_matrix
 from backend.app.auth.security import AuthenticatedUser, require_permission
+from backend.app.enterprise.audit_service import audit_service
 from backend.app.intelligence.provider import VALID_INDICATOR_TYPES
 from backend.app.intelligence.service import intel_service
+from backend.db.postgres import get_db
 
 router = APIRouter(prefix="/api/v1/intelligence", tags=["Threat Intelligence & Detection Rules"])
 
@@ -65,11 +68,22 @@ def list_detection_rules(
 def toggle_detection_rule(
     rule_id: str,
     req: ToggleRuleRequest,
+    db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(require_permission("intelligence:manage")),
 ) -> Dict[str, Any]:
     ok = detection_engine.set_rule_enabled(rule_id, req.enabled, actor=user.username)
     if not ok:
         raise HTTPException(status_code=404, detail=f"Detection rule {rule_id} not found")
+    audit_service.record_event(
+        db=db,
+        tenant_id=user.tenant_id,
+        actor_id=user.user_id,
+        actor_username=user.username,
+        action="DETECTION_RULE_TOGGLED",
+        resource_type="detection_rule",
+        resource_id=rule_id,
+        after_state={"enabled": req.enabled},
+    )
     return {"rule_id": rule_id, "enabled": req.enabled, "audit_log_size": len(detection_engine.get_rule_audit_log())}
 
 

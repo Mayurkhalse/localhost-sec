@@ -14,12 +14,12 @@ import time
 import uuid
 from typing import Callable, Dict, List, Optional, Set
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from backend.db.models import Role, User, UserRole
+from backend.db.models import Organization, OrganizationMembership, Role, User, UserRole
 from backend.db.postgres import get_db
 
 # Ephemeral fallback secret per process when BASTIONX_AUTH_SECRET is not configured
@@ -35,6 +35,24 @@ ROLE_PERMISSIONS: Dict[str, Set[str]] = {
         "approval:decide",
         "intelligence:manage",
         "users:manage",
+        "organization:view",
+        "organization:manage",
+        "members:view",
+        "members:manage",
+        "investigations:view",
+        "investigations:create",
+        "investigations:assign",
+        "investigations:manage",
+        "evidence:view",
+        "evidence:manage",
+        "threat_hunting:run",
+        "detection_rules:view",
+        "detection_rules:manage",
+        "audit:view",
+        "retention:manage",
+        "defense:recommend",
+        "defense:approve",
+        "defense:execute",
     },
     "SECURITY_OPERATOR": {
         "cyber_range:create",
@@ -44,15 +62,45 @@ ROLE_PERMISSIONS: Dict[str, Set[str]] = {
         "defense:propose",
         "approval:decide",
         "intelligence:manage",
+        "organization:view",
+        "members:view",
+        "investigations:view",
+        "investigations:create",
+        "investigations:assign",
+        "investigations:manage",
+        "evidence:view",
+        "evidence:manage",
+        "threat_hunting:run",
+        "detection_rules:view",
+        "detection_rules:manage",
+        "audit:view",
+        "defense:recommend",
+        "defense:approve",
+        "defense:execute",
     },
     "ANALYST": {
         "telemetry:view",
         "incidents:view",
         "defense:propose",
+        "organization:view",
+        "members:view",
+        "investigations:view",
+        "investigations:create",
+        "investigations:assign",
+        "evidence:view",
+        "evidence:manage",
+        "threat_hunting:run",
+        "detection_rules:view",
+        "audit:view",
+        "defense:recommend",
     },
     "VIEWER": {
         "telemetry:view",
         "incidents:view",
+        "organization:view",
+        "investigations:view",
+        "evidence:view",
+        "detection_rules:view",
     },
 }
 
@@ -64,6 +112,8 @@ class AuthenticatedUser(BaseModel):
     username: str
     roles: List[str]
     permissions: List[str]
+    tenant_id: str = "default"
+    org_id: Optional[str] = None
 
 
 def is_production_mode() -> bool:
@@ -172,6 +222,7 @@ def permissions_for_roles(roles: List[str]) -> List[str]:
 
 def get_current_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer_scheme),
+    x_organization_id: Optional[str] = Header(default=None, alias="X-Organization-ID"),
     db: Session = Depends(get_db),
 ) -> AuthenticatedUser:
     if credentials is None or not credentials.credentials:
@@ -195,11 +246,42 @@ def get_current_user(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid subject ID") from exc
 
+    tenant_id = str(payload.get("tenant_id") or "default").strip() or "default"
+    org_id: Optional[str] = None
+    eff_roles = list(roles)
+
+    if x_organization_id:
+        req_org = x_organization_id.strip()
+        org_row = db.query(Organization).filter_by(slug=req_org).first()
+        if not org_row:
+            try:
+                org_row = db.query(Organization).filter_by(org_id=uuid.UUID(req_org)).first()
+            except ValueError:
+                org_row = None
+        if not org_row or org_row.status != "ACTIVE":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization access denied")
+        mem = db.query(OrganizationMembership).filter_by(org_id=org_row.org_id, user_id=uid, status="ACTIVE").first()
+        if not mem:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not an active member of organization")
+        tenant_id = org_row.slug
+        org_id = str(org_row.org_id)
+        eff_roles = [mem.role_name.upper()]
+    else:
+        # Derive default org if user has an active organization membership
+        mem = db.query(OrganizationMembership).filter_by(user_id=uid, status="ACTIVE").first()
+        if mem:
+            org_row = db.query(Organization).filter_by(org_id=mem.org_id).first()
+            if org_row and org_row.status == "ACTIVE":
+                tenant_id = org_row.slug
+                org_id = str(org_row.org_id)
+
     return AuthenticatedUser(
         user_id=user_id_str,
         username=username,
-        roles=roles,
-        permissions=permissions_for_roles(roles),
+        roles=eff_roles,
+        permissions=permissions_for_roles(eff_roles),
+        tenant_id=tenant_id,
+        org_id=org_id,
     )
 
 

@@ -79,7 +79,9 @@ def get_experiment_report(experiment_id: str, db: Session = Depends(get_db)) -> 
 
         return {
             "experiment_id": experiment_id,
+            "run_id": exp.get("run_id"),
             "status": exp.get("status", trainer_service.state.value),
+            "error": exp.get("error"),
             "started_at": exp.get("started_at"),
             "ended_at": exp.get("ended_at"),
             "aggregated_metrics": aggregated,
@@ -123,5 +125,19 @@ def get_experiment_report(experiment_id: str, db: Session = Depends(get_db)) -> 
             }
     except ValueError:
         pass
+
+    if experiment_id == "exp-live":
+        return {
+            "experiment_id": experiment_id,
+            "run_id": None,
+            "status": "NOT_STARTED",
+            "error": None,
+            "started_at": None,
+            "ended_at": None,
+            "aggregated_metrics": None,
+            "benchmark_summary": None,
+            "latest_training_metric": None,
+            "gemma_ai_explanation": None,
+        }
 
     raise HTTPException(status_code=404, detail=f"Experiment '{experiment_id}' not found")

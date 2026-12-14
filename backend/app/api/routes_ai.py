@@ -3,6 +3,7 @@ FastAPI Routes for Domain C AI Security Reasoning (/api/v1/ai/*).
 Protected by RBAC, bounded input sizes, and zero credential exposure.
 """
 
+import uuid
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -12,9 +13,22 @@ from sqlalchemy.orm import Session
 from backend.app.ai_security.exceptions import EvidenceValidationError, ProviderUnavailableError
 from backend.app.ai_security.service import ai_security_service
 from backend.app.auth.security import AuthenticatedUser, require_permission
+from backend.db.models import SecurityIncident
 from backend.db.postgres import get_db
 
 router = APIRouter(prefix="/api/v1/ai", tags=["Domain C AI Security Reasoning"])
+
+
+def _assert_incident_tenant_access(db: Session, user: AuthenticatedUser, incident_id: str) -> None:
+    if user.tenant_id == "default":
+        return
+    try:
+        inc_uuid = uuid.UUID(incident_id)
+    except ValueError:
+        return
+    inc = db.query(SecurityIncident).filter(SecurityIncident.incident_id == inc_uuid).first()
+    if inc and not (inc.correlation_key or "").startswith(f"{user.tenant_id}:"):
+        raise HTTPException(status_code=403, detail="Cross-tenant incident access denied")
 
 
 class ReasonRequest(BaseModel):
@@ -40,6 +54,7 @@ def reason_about_incident(
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(require_permission("defense:propose")),
 ) -> Dict[str, Any]:
+    _assert_incident_tenant_access(db, user, req.incident_id)
     try:
         res = ai_security_service.analyze_incident(
             db=db,
@@ -77,8 +92,9 @@ def get_reasoning_session(
 def get_incident_analysis_history(
     incident_id: str,
     db: Session = Depends(get_db),
-    _: AuthenticatedUser = Depends(require_permission("incidents:view")),
+    user: AuthenticatedUser = Depends(require_permission("incidents:view")),
 ) -> List[Dict[str, Any]]:
+    _assert_incident_tenant_access(db, user, incident_id)
     try:
         return ai_security_service.get_incident_analyses(db, incident_id)
     except ValueError as exc:
@@ -90,8 +106,9 @@ def submit_ai_recommendation(
     incident_id: str,
     req: SubmitRecommendationRequest,
     db: Session = Depends(get_db),
-    _: AuthenticatedUser = Depends(require_permission("defense:propose")),
+    user: AuthenticatedUser = Depends(require_permission("defense:propose")),
 ) -> Dict[str, Any]:
+    _assert_incident_tenant_access(db, user, incident_id)
     try:
         res = ai_security_service.submit_recommendation(
             db=db,

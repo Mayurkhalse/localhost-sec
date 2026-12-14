@@ -16,15 +16,24 @@ import { CyberRangeView } from './components/CyberRangeView';
 import { AiReasoningView } from './components/AiReasoningView';
 import { InvestigationWorkbench } from './components/InvestigationWorkbench';
 import { TerminalCLI } from './components/TerminalCLI';
+import { WorkspaceSettingsModal, WorkspaceOrg, WorkspaceUser } from './components/WorkspaceSettingsModal';
 
 import { 
+  fetchCurrentUser,
   fetchExperimentReport, 
+  fetchOrganizations,
   fetchPlatformOverview,
   fetchReadinessHealth,
   fetchTrainingStatus, 
+  getActiveOrganizationSlug,
+  getAuthToken,
+  logoutUser,
+  onAuthChange,
+  setActiveOrganizationSlug,
   startSimulation, 
   stopSimulation, 
-  subscribeToTelemetry 
+  subscribeToTelemetry,
+  switchOrganization,
 } from './services/api';
 import { ExperimentReport, EnforcedPolicy } from './types';
 
@@ -68,10 +77,59 @@ export const App: React.FC = () => {
     ai_reasoning: { provider: string; model: string; operating_state: string };
   } | null>(null);
 
+  // Enterprise Workspace State
+  const [workspaceUser, setWorkspaceUser] = useState<WorkspaceUser | null>(null);
+  const [organizations, setOrganizations] = useState<WorkspaceOrg[]>([]);
+  const [activeOrgSlug, setActiveOrgSlugState] = useState<string | null>(getActiveOrganizationSlug());
+  const [workspaceLoading, setWorkspaceLoading] = useState<boolean>(false);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [tenantEpoch, setTenantEpoch] = useState<number>(0);
+
+  const loadWorkspaceContext = async () => {
+    if (!getAuthToken()) {
+      setWorkspaceUser(null);
+      setOrganizations([]);
+      setPlatformOverview(null);
+      setWorkspaceError(null);
+      return;
+    }
+    setWorkspaceLoading(true);
+    setWorkspaceError(null);
+    try {
+      const me = await fetchCurrentUser();
+      setWorkspaceUser(me);
+      if (me) {
+        const [orgs, ov] = await Promise.all([
+          fetchOrganizations().catch(() => []),
+          fetchPlatformOverview().catch(() => null),
+        ]);
+        const orgList: WorkspaceOrg[] = Array.isArray(orgs) ? orgs : [];
+        setOrganizations(orgList);
+        setPlatformOverview(ov);
+        if (me.tenant_id && me.tenant_id !== 'default') {
+          setActiveOrganizationSlug(me.tenant_id);
+          setActiveOrgSlugState(me.tenant_id);
+        }
+      } else {
+        setOrganizations([]);
+        setPlatformOverview(null);
+      }
+    } catch (err) {
+      setWorkspaceError(err instanceof Error ? err.message : 'Failed to load workspace context');
+    } finally {
+      setWorkspaceLoading(false);
+    }
+  };
+
   // Load initial report from backend
   useEffect(() => {
     fetchReadinessHealth().then(setReadyHealth).catch(() => {});
-    fetchPlatformOverview().then(setPlatformOverview).catch(() => {});
+    loadWorkspaceContext();
+    const unsubAuth = onAuthChange(() => {
+      loadWorkspaceContext();
+      setTenantEpoch((v) => v + 1);
+    });
     fetchExperimentReport('exp-live')
       .then((data) => {
         setReport(data);
@@ -93,9 +151,12 @@ export const App: React.FC = () => {
         setIsRunning(st.is_running);
       })
       .catch(() => {});
+    return () => {
+      unsubAuth();
+    };
   }, []);
 
-  // Connect to live WebSocket telemetry stream
+  // Connect to live WebSocket telemetry stream (reconnects when active org changes)
   useEffect(() => {
     const unsubscribe = subscribeToTelemetry('exp-live', (data) => {
       if (data.event_type === 'environment.telemetry' && data.workers) {
@@ -136,7 +197,46 @@ export const App: React.FC = () => {
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [activeOrgSlug]);
+
+  const activeOrg =
+    organizations.find((o) => o.slug === activeOrgSlug || o.slug === workspaceUser?.tenant_id) || null;
+
+  const handleSelectOrganization = async (orgSlug: string) => {
+    setWorkspaceError(null);
+    const prevSlug = activeOrgSlug;
+    try {
+      const switched = await switchOrganization(orgSlug);
+      setActiveOrganizationSlug(switched.slug);
+      setActiveOrgSlugState(switched.slug);
+
+      // Clear previous tenant selections and cached state
+      setSelectedModalInstance(null);
+      setSelectedEnvironment('all');
+      setEnforcedPolicy(undefined);
+      setPlatformOverview(null);
+
+      await loadWorkspaceContext();
+      setTenantEpoch((v) => v + 1);
+    } catch (err) {
+      // Preserve previous valid tenant state on failure
+      setActiveOrganizationSlug(prevSlug);
+      setActiveOrgSlugState(prevSlug);
+      setWorkspaceError(err instanceof Error ? err.message : 'Organization switch denied');
+    }
+  };
+
+  const handleLogout = () => {
+    logoutUser();
+    setActiveOrgSlugState(null);
+    setWorkspaceUser(null);
+    setOrganizations([]);
+    setPlatformOverview(null);
+    setSelectedModalInstance(null);
+    setSelectedEnvironment('all');
+    setWorkspaceError(null);
+    setTenantEpoch((v) => v + 1);
+  };
 
   const handleRunSimulation = async (scenario?: string) => {
     const sc = scenario || selectedScenario;
@@ -203,7 +303,18 @@ export const App: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#f8fafc] flex">
       {/* Sidebar Navigation */}
-      <Sidebar currentTab={currentTab} onTabChange={setCurrentTab} />
+      <Sidebar
+        currentTab={currentTab}
+        onTabChange={setCurrentTab}
+        user={workspaceUser}
+        organizations={organizations}
+        activeOrg={activeOrg}
+        workspaceLoading={workspaceLoading}
+        workspaceError={workspaceError}
+        onSelectOrganization={handleSelectOrganization}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onLogout={handleLogout}
+      />
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
@@ -332,20 +443,22 @@ export const App: React.FC = () => {
             )}
 
             {currentTab === 'simulations' && (
-              <SimulationsView 
+              <SimulationsView
+                key={`sim-${tenantEpoch}`}
                 currentStep={currentStep}
                 simTime={simTime}
               />
             )}
 
             {currentTab === 'policy-stack' && (
-              <PolicyStackView 
+              <PolicyStackView
+                key={`pol-${tenantEpoch}`}
                 enforcedPolicy={enforcedPolicy}
               />
             )}
 
             {currentTab === 'cyber-range' && (
-              <CyberRangeView />
+              <CyberRangeView key={`cr-${tenantEpoch}`} />
             )}
 
             {currentTab === 'benchmarks' && (
@@ -381,13 +494,14 @@ export const App: React.FC = () => {
             )}
 
             {currentTab === 'ai-reasoning' && (
-              <AiReasoningView 
+              <AiReasoningView
+                key={`ai-${tenantEpoch}`}
                 explanation={report?.gemma_ai_explanation}
               />
             )}
 
             {currentTab === 'investigations' && (
-              <InvestigationWorkbench />
+              <InvestigationWorkbench key={`inv-${tenantEpoch}`} />
             )}
 
             {currentTab === 'terminal' && (
@@ -438,6 +552,15 @@ export const App: React.FC = () => {
           enforcedPolicy={enforcedPolicy}
         />
       </div>
+
+      {/* Workspace Settings Modal */}
+      <WorkspaceSettingsModal
+        isOpen={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        user={workspaceUser}
+        activeOrg={activeOrg}
+        onOrganizationsUpdated={loadWorkspaceContext}
+      />
 
       {/* Instance Simulation Detail & Protocol Inspector Modal */}
       {selectedModalInstance && (

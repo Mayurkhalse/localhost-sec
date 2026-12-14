@@ -62,7 +62,13 @@ export function subscribeToTelemetry(
   onError?: (err: Event) => void
 ): () => void {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const wsUrl = `${protocol}//${window.location.host}/ws/v1/experiments/${experimentId}`;
+  const params = new URLSearchParams();
+  const tok = getAuthToken();
+  const org = getActiveOrganizationSlug();
+  if (tok) params.set('token', tok);
+  if (org && org !== 'default') params.set('org_id', org);
+  const qs = params.toString();
+  const wsUrl = `${protocol}//${window.location.host}/ws/v1/experiments/${experimentId}${qs ? `?${qs}` : ''}`;
   
   let ws: WebSocket | null = null;
   let isClosed = false;
@@ -104,28 +110,85 @@ export function subscribeToTelemetry(
 // Sprint 03.1: Auth, Cyber-Range Orchestration, AEGIS & Human Approvals
 // ============================================================================
 
-const TOKEN_STORAGE_KEY = 'bastionx_auth_token';
+const TOKEN_STORAGE_KEY = 'bastionx_session_token';
+const ORG_STORAGE_KEY = 'bastionx_active_org';
+
+let inMemoryToken: string | null = null;
+let inMemoryOrgSlug: string | null = null;
+const authListeners = new Set<() => void>();
+
+function notifyAuthListeners(): void {
+  authListeners.forEach((cb) => {
+    try {
+      cb();
+    } catch {
+      // Ignore subscriber errors
+    }
+  });
+}
+
+export function onAuthChange(cb: () => void): () => void {
+  authListeners.add(cb);
+  return () => authListeners.delete(cb);
+}
 
 export function getAuthToken(): string | null {
+  if (inMemoryToken) return inMemoryToken;
   try {
-    return window.localStorage.getItem(TOKEN_STORAGE_KEY);
+    inMemoryToken = window.sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    return inMemoryToken;
   } catch {
     return null;
   }
 }
 
 export function setAuthToken(token: string | null): void {
+  inMemoryToken = token;
   try {
-    if (token) window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
-    else window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    if (token) window.sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+    else {
+      window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+      inMemoryOrgSlug = null;
+      window.sessionStorage.removeItem(ORG_STORAGE_KEY);
+    }
   } catch {
     // Ignore storage errors in restricted environments
   }
+  notifyAuthListeners();
+}
+
+export function getActiveOrganizationSlug(): string | null {
+  if (inMemoryOrgSlug) return inMemoryOrgSlug;
+  try {
+    inMemoryOrgSlug = window.sessionStorage.getItem(ORG_STORAGE_KEY);
+    return inMemoryOrgSlug;
+  } catch {
+    return null;
+  }
+}
+
+export function setActiveOrganizationSlug(slug: string | null): void {
+  const norm = slug && slug.trim() && slug.trim() !== 'default' ? slug.trim() : null;
+  inMemoryOrgSlug = norm;
+  try {
+    if (norm) window.sessionStorage.setItem(ORG_STORAGE_KEY, norm);
+    else window.sessionStorage.removeItem(ORG_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function logoutUser(): void {
+  setAuthToken(null);
 }
 
 function authHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
   const token = getAuthToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const org = getActiveOrganizationSlug();
+  if (org) headers['X-Organization-ID'] = org;
+  return headers;
 }
 
 export async function loginUser(username: string, password: string) {
@@ -446,7 +509,60 @@ export async function fetchAdaptiveRecommendations() {
 
 export async function fetchOrganizations() {
   const res = await fetch(`${API_BASE}/enterprise/orgs`, { headers: authHeaders() });
-  if (!res.ok) throw new Error('Failed to fetch organizations');
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to fetch organizations' }));
+    throw new Error(err.detail || 'Failed to fetch organizations');
+  }
+  return res.json();
+}
+
+export async function switchOrganization(orgIdOrSlug: string) {
+  const res = await fetch(`${API_BASE}/enterprise/orgs/switch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ org_id: orgIdOrSlug }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Organization switch denied' }));
+    throw new Error(err.detail || 'Organization switch denied');
+  }
+  return res.json();
+}
+
+export async function createOrganization(slug: string, name: string) {
+  const res = await fetch(`${API_BASE}/enterprise/orgs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ slug, name }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to create organization' }));
+    throw new Error(err.detail || 'Failed to create organization');
+  }
+  return res.json();
+}
+
+export async function fetchOrganizationMembers(orgSlug: string) {
+  const res = await fetch(`${API_BASE}/enterprise/orgs/${encodeURIComponent(orgSlug)}/members`, {
+    headers: authHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to fetch organization members' }));
+    throw new Error(err.detail || 'Failed to fetch organization members');
+  }
+  return res.json();
+}
+
+export async function addOrganizationMember(orgSlug: string, username: string, roleName: string) {
+  const res = await fetch(`${API_BASE}/enterprise/orgs/${encodeURIComponent(orgSlug)}/members`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ username, role_name: roleName }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to update organization member' }));
+    throw new Error(err.detail || 'Failed to update organization member');
+  }
   return res.json();
 }
 

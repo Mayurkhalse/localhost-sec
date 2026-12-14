@@ -11,12 +11,12 @@
   - `NOT CONNECTED`: `0` (implemented in Sprint 09.1)
   - `FAIL`: `0`
   - `BLOCKED`: `0`
-- **Highest-Priority Defects Found:**
-  - **P2 — Unauthenticated Initial Load `401`/`404` Console Noise:** `Overview` calls `GET /api/v1/platform/overview` (`401` when logged out) and `GET /api/v1/experiments/exp-live/report` (`404` before any simulation run), producing browser console errors on first visit.
-  - **P2 — Static Overview Defaults:** `App.tsx` seeds initial availability/RDI state (`39.8%`, `98.2%`, `96.5%`, `74.8%`) until `POST /api/v1/training/start` populates `exp-live`.
-  - **P2 — Disconnected Sidebar Controls:** Sidebar `WORKSPACE` dropdown (`localhost`) and `Workspace settings` button are visual-only placeholders without click handlers.
-  - **P2 — Terminal CLI `gemma` Command vs Domain C Workflow:** Terminal CLI offers a `gemma` shortcut while Domain C UI (`AiReasoningView`) requires selecting a persisted AEGIS incident rather than freeform text input.
-- **Overall Platform Maturity:** **High functional integration across all domains** (real PostgreSQL persistence, real Docker cyber-ranges, real Neo4j attack graphs with PostgreSQL fallback, real RBAC/multi-tenant enforcement, and real WebSocket telemetry), with minor UI polish and unauthenticated-load UX cleanup remaining.
+- **Highest-Priority Defects Status (Post-Sprint 09.1 / 09.2):**
+  - **Resolved:** Unauthenticated initial load `401`/`404` console noise (gated `fetchPlatformOverview()` in Sprint 09.1; `exp-live/report` returns `200` `NOT_STARTED` in Sprint 09.2).
+  - **Resolved:** Static `Overview` pre-run defaults (`39.8%`, `98.2%`, etc. replaced with `"—"` and explicit `NOT_STARTED` / `QUEUED` / `RUNNING` / `COMPLETED` / `FAILED` states in Sprint 09.2).
+  - **Resolved:** Disconnected Sidebar `Workspace` selector and `Workspace settings` button (implemented with server-authorized org switching and `WorkspaceSettingsModal` in Sprint 09.1).
+  - **By-Design P3 Note:** `Request AI Reasoning` operates strictly on persisted AEGIS incidents (`POST /api/v1/ai/reason`) rather than freeform prompt text for prompt-injection safety.
+- **Overall Platform Maturity:** **Production-grade functional integration across all domains** (real PostgreSQL persistence, real Docker cyber-ranges, real Neo4j attack graphs with PostgreSQL fallback, real RBAC/multi-tenant enforcement, live Gemma 4 inference, and real WebSocket telemetry).
 
 ---
 
@@ -36,16 +36,16 @@
 
 | Page / View | Navigation Location | Purpose | Primary Backend APIs | Infrastructure | Status |
 |---|---|---|---|---|---|
-| Overview | Sidebar -> `Overview` | Unified defense posture, 4 parallel instances, availability & DDPS summary | `/api/v1/health/ready`, `/api/v1/platform/overview`, `/api/v1/experiments/exp-live/report`, `/api/v1/training/start`, `/ws/v1/experiments/*` | PostgreSQL, Redis, Workers | PARTIAL |
+| Overview | Sidebar -> `Overview` | Unified defense posture, 4 parallel instances, availability & DDPS summary | `/api/v1/health/ready`, `/api/v1/platform/overview`, `/api/v1/experiments/exp-live/report`, `/api/v1/training/start`, `/ws/v1/experiments/*` | PostgreSQL, Redis, Workers | PASS |
 | Instance Detail Modal | Overview -> click any Env A–D card | Per-instance OSI-layer protocol adaptation & telemetry | `/api/v1/training/exp-live/status` | Backend state / WS | PASS |
 | Simulations | Sidebar -> `Simulations` | Live 8-node microservice topology, node telemetry, persisted runs, Sync to AEGIS | `/api/simulations`, `/api/v1/platform/simulations/{id}/sync-aegis` | PostgreSQL, Redis | PASS |
 | Policy stack | Sidebar -> `Policy stack` | DDPS 8 action heads, Ω1–Ω5 invariants, AEGIS detections/incidents, Pending Approvals | `/api/v1/aegis/detections`, `/api/v1/aegis/incidents`, `/api/v1/approvals/pending`, `/api/v1/approvals/{id}/approve|reject` | PostgreSQL | PASS |
 | Cyber-range | Sidebar -> `Cyber-range` | Sign in/out, create/start/stop/delete isolated Docker ranges, topology & containers | `/api/v1/auth/login`, `/api/v1/cyber-range/create`, `/{id}/stop`, `/{id}` | Docker, PostgreSQL | PASS |
-| Benchmarks | Sidebar -> `Benchmarks` | Black Sky CI/CD benchmark comparison table & visualizations | `/api/v1/experiments/exp-live/report` | PostgreSQL | PARTIAL |
-| AI reasoning | Sidebar -> `AI reasoning` | Provider health banner, incident-based Gemma 4 / fallback analysis, recommendations | `/api/v1/ai/provider/health`, `/api/v1/ai/incidents/{id}/analysis|reason` | PostgreSQL, Gemini/Gemma API | PASS |
+| Benchmarks | Sidebar -> `Benchmarks` | Black Sky CI/CD benchmark comparison table & visualizations | `/api/v1/experiments/exp-live/report` | PostgreSQL | PASS |
+| AI reasoning | Sidebar -> `AI reasoning` | Provider health banner, incident-based Gemma 4 / fallback analysis, recommendations | `/api/v1/ai/provider/health`, `/api/v1/ai/reason`, `/api/v1/ai/incidents/{id}/analysis` | PostgreSQL, Gemini/Gemma API | PASS |
 | Investigations | Sidebar -> `Investigations` | Threat Hunting, Attack Graph, Behavioral Anomalies, Investigations, Adaptive Defense, Enterprise Audit & Retention | `/api/v1/hunting/hunts`, `/api/v1/attack-graph/build`, `/api/v1/aegis/anomalies`, `/api/v1/investigations`, `/api/v1/aegis/adaptive-defense/recommendations`, `/api/v1/enterprise/*` | PostgreSQL, Neo4j 5, Redis | PASS |
 | Terminal / CLI | Sidebar -> `Terminal / CLI` | Interactive command console (`help`, `start`, `stop`, `status`, `instances`, `inspect`, `protocols`, `topology`, `gemma`, `scenarios`, `clear`) | `/api/v1/training/*`, `/api/v1/experiments/*` | Backend APIs | PASS |
-| Workspace & Settings | Sidebar top/bottom | Workspace switcher (`localhost`) & `Workspace settings` | None | None | NOT CONNECTED |
+| Workspace & Settings | Sidebar top/bottom | Server-authorized Workspace switcher & `WorkspaceSettingsModal` | `/api/v1/enterprise/orgs`, `/orgs/switch`, `/orgs/{slug}/members` | PostgreSQL | PASS |
 
 ---
 

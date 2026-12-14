@@ -16,7 +16,7 @@ from backend.app.autonomous.orchestrator import autonomous_orchestrator, autonom
 from backend.app.autonomous.policy_evaluator import policy_evaluator
 from backend.app.autonomous.strategy_evaluator import strategy_evaluator
 from backend.db.models import AttackForecastRecord
-from backend.db.postgres import SessionLocal, init_db
+from backend.db.postgres import get_db, init_db
 
 
 @pytest.fixture(autouse=True, scope="module")
@@ -25,7 +25,7 @@ def _ensure_tables():
 
 
 def test_forecaster_discloses_missing_evidence_and_marks_expired():
-    db = SessionLocal()
+    db = next(get_db())
     scope = f"unit-fc-{uuid.uuid4().hex[:6]}"
     try:
         rows = attack_forecaster.generate_forecasts(
@@ -57,7 +57,7 @@ def test_forecaster_discloses_missing_evidence_and_marks_expired():
 
 
 def test_strategy_evaluator_checks_ddps_without_executing():
-    db = SessionLocal()
+    db = next(get_db())
     scope = f"unit-st-{uuid.uuid4().hex[:6]}"
     try:
         res = strategy_evaluator.evaluate_strategies(
@@ -109,7 +109,7 @@ def test_strategy_evaluator_checks_ddps_without_executing():
 
 
 def test_adaptive_policy_rejects_unsafe_and_gates_promotion_rollback():
-    db = SessionLocal()
+    db = next(get_db())
     scope = f"unit-pol-{uuid.uuid4().hex[:6]}"
     try:
         rejected = policy_evaluator.evaluate_policy(
@@ -148,7 +148,7 @@ def test_adaptive_policy_rejects_unsafe_and_gates_promotion_rollback():
 
 
 def test_autonomy_policy_clamps_level_and_workflow_is_idempotent():
-    db = SessionLocal()
+    db = next(get_db())
     scope = f"unit-wf-{uuid.uuid4().hex[:6]}"
     try:
         with pytest.raises(ValueError):

@@ -66,6 +66,10 @@ jobs:
             backend/app/api/routes_approvals.py \
             backend/app/api/routes_intelligence.py \
             backend/app/api/routes_hunting.py \
+            backend/app/api/routes_enterprise.py \
+            backend/app/enterprise/audit_service.py \
+            backend/app/enterprise/org_service.py \
+            backend/app/enterprise/retention_service.py \
             backend/tests/test_redis_websocket.py \
             backend/tests/test_training_service.py \
             backend/tests/test_metrics_service.py \
@@ -111,6 +115,10 @@ jobs:
             backend/app/api/routes_approvals.py \
             backend/app/api/routes_intelligence.py \
             backend/app/api/routes_hunting.py \
+            backend/app/api/routes_enterprise.py \
+            backend/app/enterprise/audit_service.py \
+            backend/app/enterprise/org_service.py \
+            backend/app/enterprise/retention_service.py \
             backend/app/api/routes_ai.py \
             backend/app/ai_security/
 
@@ -149,6 +157,10 @@ jobs:
             backend/app/api/routes_approvals.py \
             backend/app/api/routes_intelligence.py \
             backend/app/api/routes_hunting.py \
+            backend/app/api/routes_enterprise.py \
+            backend/app/enterprise/audit_service.py \
+            backend/app/enterprise/org_service.py \
+            backend/app/enterprise/retention_service.py \
             backend/app/api/routes_ai.py \
             backend/app/ai_security/config.py \
             backend/app/ai_security/schemas.py \

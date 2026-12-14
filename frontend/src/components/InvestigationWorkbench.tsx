@@ -7,8 +7,11 @@ import {
   fetchAdaptiveRecommendations,
   fetchBehavioralAnomalies,
   fetchCurrentUser,
+  fetchEnterpriseAudit,
   fetchHunts,
   fetchInvestigations,
+  fetchOrganizations,
+  fetchRetentionPolicies,
   recommendAdaptiveDefense,
   runInvestigation,
 } from '../services/api';
@@ -78,23 +81,33 @@ export const InvestigationWorkbench: React.FC = () => {
   const [investigations, setInvestigations] = useState<InvestigationItem[]>([]);
   const [activeReport, setActiveReport] = useState<InvestigationItem | null>(null);
   const [recommendations, setRecommendations] = useState<AdaptiveRecItem[]>([]);
+  const [orgs, setOrgs] = useState<Array<{ org_id: string; slug: string; name: string; status: string }>>([]);
+  const [enterpriseAudit, setEnterpriseAudit] = useState<Array<{ event_id: string; tenant_id: string; actor_username: string; action: string; resource_type: string; recorded_at: string }>>([]);
+  const [retentionPolicies, setRetentionPolicies] = useState<Array<{ policy_id: string; resource_type: string; retention_days: number; legal_hold: boolean }>>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const canOperate = Boolean(user?.permissions?.includes('defense:propose'));
+  const canViewAudit = Boolean(user?.permissions?.includes('audit:view'));
 
   async function refreshAll() {
     try {
-      const [hList, aList, invList, recList] = await Promise.all([
+      const [hList, aList, invList, recList, orgList, auditList, retList] = await Promise.all([
         fetchHunts().catch(() => []),
         fetchBehavioralAnomalies().catch(() => []),
         fetchInvestigations().catch(() => []),
         fetchAdaptiveRecommendations().catch(() => []),
+        fetchOrganizations().catch(() => []),
+        fetchEnterpriseAudit(10).catch(() => []),
+        fetchRetentionPolicies().catch(() => []),
       ]);
       setHunts(hList);
       setAnomalies(aList);
       setInvestigations(invList);
       setRecommendations(recList);
+      setOrgs(orgList);
+      setEnterpriseAudit(auditList);
+      setRetentionPolicies(retList);
     } catch {
       // ignore initial unauthenticated load
     }
@@ -391,6 +404,47 @@ export const InvestigationWorkbench: React.FC = () => {
                       DDPS:{r.ddps_allowed ? 'ALLOWED' : 'BLOCKED'} · Approval:{r.requires_human_approval ? 'REQUIRED' : 'NONE'} · FP:{r.false_positive_risk}
                     </div>
                     <div className="text-slate-600">{r.rationale}</div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* 4. Enterprise Multi-Tenant Governance, Durable Audit & Retention */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-2">
+              <div className="text-sm font-bold text-slate-800">
+                Enterprise Audit Explorer ({enterpriseAudit.length}) · Orgs ({orgs.length})
+              </div>
+              {!canViewAudit ? (
+                <div className="text-xs text-slate-400">Audit explorer requires ANALYST or higher role.</div>
+              ) : enterpriseAudit.length === 0 ? (
+                <div className="text-xs text-slate-400">No enterprise audit events recorded for this tenant yet.</div>
+              ) : (
+                enterpriseAudit.slice(0, 5).map((ev) => (
+                  <div key={ev.event_id} className="p-2 rounded bg-slate-50 border border-slate-100 text-[11px] flex justify-between">
+                    <span className="font-semibold text-slate-800">
+                      [{ev.tenant_id}] {ev.action}
+                    </span>
+                    <span className="font-mono text-slate-500">{ev.actor_username}</span>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-2">
+              <div className="text-sm font-bold text-slate-800">
+                Tenant Retention Policies ({retentionPolicies.length})
+              </div>
+              {retentionPolicies.length === 0 ? (
+                <div className="text-xs text-slate-400">No custom retention policies configured for this tenant.</div>
+              ) : (
+                retentionPolicies.map((p) => (
+                  <div key={p.policy_id} className="p-2 rounded bg-slate-50 border border-slate-100 text-[11px] flex justify-between">
+                    <span className="font-semibold text-slate-800">{p.resource_type}</span>
+                    <span className="font-mono text-slate-600">
+                      {p.retention_days}d · {p.legal_hold ? 'LEGAL HOLD' : 'ACTIVE'}
+                    </span>
                   </div>
                 ))
               )}

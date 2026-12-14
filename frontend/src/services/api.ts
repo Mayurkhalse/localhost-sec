@@ -439,3 +439,38 @@ export async function fetchAdaptiveRecommendations() {
   if (!res.ok) throw new Error('Failed to fetch adaptive recommendations');
   return res.json();
 }
+
+// ============================================================================
+// Sprint 08: Enterprise Multi-Tenancy, Durable Audit & Retention Governance
+// ============================================================================
+
+export async function fetchOrganizations() {
+  const res = await fetch(`${API_BASE}/enterprise/orgs`, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Failed to fetch organizations');
+  return res.json();
+}
+
+export async function fetchEnterpriseAudit(limit = 20) {
+  const res = await fetch(`${API_BASE}/enterprise/audit?limit=${limit}`, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Failed to fetch enterprise audit log');
+  return res.json();
+}
+
+export async function fetchRetentionPolicies() {
+  const res = await fetch(`${API_BASE}/enterprise/retention/policies`, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Failed to fetch retention policies');
+  return res.json();
+}
+
+export async function collaborateOnInvestigation(
+  investigationId: string,
+  payload: { owner_username?: string; assigned_analysts?: string[]; priority?: string; note?: string; status?: string },
+) {
+  const res = await fetch(`${API_BASE}/investigations/${investigationId}/collaborate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error('Failed to update investigation collaboration');
+  return res.json();
+}

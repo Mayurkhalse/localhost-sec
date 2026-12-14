@@ -57,7 +57,7 @@ test.describe('Sprint 11 Autonomous Defense Intelligence Browser E2E', () => {
     // Evaluate Candidate Adaptive Policy -> verify EVALUATED & Promote
     await panel.getByLabel('Candidate Policy Version').fill(`ui-pol-${suffix}`);
     await panel.getByRole('button', { name: /Evaluate Policy/i }).click();
-    await expect(panel.getByText(`ui-pol-${suffix}`)).toBeVisible({ timeout: 10000 });
+    await expect(panel.getByText(`ui-pol-${suffix}`).first()).toBeVisible({ timeout: 10000 });
 
     // Start Autonomous Workflow & Cancel
     await panel.getByRole('button', { name: /Start Autonomous Workflow/i }).click();

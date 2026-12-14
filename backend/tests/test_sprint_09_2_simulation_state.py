@@ -6,6 +6,7 @@ Verifies explicit NOT_STARTED / QUEUED / RUNNING / COMPLETED / FAILED experiment
 
 import uuid
 
+import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.auth.security import ensure_user_with_role
@@ -58,6 +59,7 @@ def test_experiment_report_reflects_queued_running_failed_completed_and_no_leaka
         trainer_service.experiments.pop(exp_id, None)
 
 
+@pytest.mark.integration
 def test_ai_reasoning_requires_auth_and_blocks_cross_tenant_incident():
     s = uuid.uuid4().hex[:6]
     org_a, org_b = f"s92-a-{s}", f"s92-b-{s}"

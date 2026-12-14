@@ -1,0 +1,106 @@
+groups:
+  - name: bastionx_operational_alerts
+    rules:
+      - alert: BastionXApiDown
+        expr: up{job="bastionx-api"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "BastionX API instance is unreachable"
+
+      - alert: BastionXHigh5xxRate
+        expr: rate(bastionx_http_errors_5xx_total[5m]) > 0.05
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Elevated HTTP 5xx error rate on BastionX API"
+
+      - alert: BastionXPostgresDown
+        expr: bastionx_db_up == 0
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL database is unreachable"
+
+      - alert: BastionXPostgresPoolExhaustion
+        expr: bastionx_db_pool_checkedout >= 9
+        for: 1m
+        labels:
+          severity: high
+        annotations:
+          summary: "PostgreSQL connection pool near exhaustion"
+
+      - alert: BastionXRedisOutage
+        expr: bastionx_redis_up == 0
+        for: 1m
+        labels:
+          severity: high
+        annotations:
+          summary: "Redis coordination layer is degraded/offline"
+
+      - alert: BastionXNeo4jDegraded
+        expr: bastionx_neo4j_up == 0
+        for: 2m
+        labels:
+          severity: medium
+        annotations:
+          summary: "Neo4j graph service is unavailable (PostgreSQL fallback active)"
+
+      - alert: BastionXWorkerQueueBacklog
+        expr: bastionx_jobs_pending > 100
+        for: 5m
+        labels:
+          severity: high
+        annotations:
+          summary: "Distributed background job queue backlog > 100"
+
+      - alert: BastionXDeadLetterJobsDetected
+        expr: increase(bastionx_jobs_dead_letter[5m]) > 0
+        for: 0m
+        labels:
+          severity: high
+        annotations:
+          summary: "New dead-letter jobs detected in distributed queue"
+
+      - alert: BastionXOutboxBacklog
+        expr: bastionx_outbox_backlog > 100
+        for: 5m
+        labels:
+          severity: high
+        annotations:
+          summary: "Transactional outbox backlog > 100"
+
+      - alert: BastionXWebSocketErrors
+        expr: bastionx_ws_malformed_events_total > 10
+        for: 2m
+        labels:
+          severity: medium
+        annotations:
+          summary: "Elevated WebSocket/broker malformed event count"
+
+      - alert: BastionXAICircuitBreakerOpen
+        expr: bastionx_ai_circuit_open == 1
+        for: 2m
+        labels:
+          severity: medium
+        annotations:
+          summary: "Domain C AI provider circuit breaker is OPEN (deterministic fallback active)"
+
+      - alert: BastionXBackupFailureOrOverdue
+        expr: bastionx_backup_consecutive_failures > 0 or bastionx_backup_last_age_seconds > 86400
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "BastionX automated backup failed or overdue (>24h)"
+
+      - alert: BastionXWalArchivalOrResourcePressure
+        expr: bastionx_http_latency_p95_ms > 2000
+        for: 3m
+        labels:
+          severity: high
+        annotations:
+          summary: "High API p95 latency / resource pressure (>2000ms)"

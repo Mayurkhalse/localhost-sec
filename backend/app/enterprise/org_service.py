@@ -8,7 +8,7 @@ from typing import Any, Dict, List
 
 from sqlalchemy.orm import Session
 
-from backend.app.auth.security import ROLE_PERMISSIONS
+from backend.app.auth.security import ROLE_PERMISSIONS, permissions_for_roles
 from backend.app.enterprise.audit_service import audit_service
 from backend.db.models import Organization, OrganizationMembership, User
 
@@ -47,23 +47,69 @@ class OrganizationService:
         }
 
     def list_organizations(self, db: Session, user_id: str, is_admin: bool = False) -> List[Dict[str, Any]]:
+        uid = uuid.UUID(user_id)
+        mems = db.query(OrganizationMembership).filter_by(user_id=uid).all()
+        mem_by_org = {m.org_id: m for m in mems}
         if is_admin:
             rows = db.query(Organization).order_by(Organization.created_at.desc()).limit(100).all()
         else:
-            uid = uuid.UUID(user_id)
-            mems = db.query(OrganizationMembership).filter_by(user_id=uid, status="ACTIVE").all()
-            org_ids = [m.org_id for m in mems]
-            rows = db.query(Organization).filter(Organization.org_id.in_(org_ids)).all() if org_ids else []
-        return [
-            {
-                "org_id": str(o.org_id),
-                "slug": o.slug,
-                "name": o.name,
-                "status": o.status,
-                "created_at": o.created_at.isoformat(),
-            }
-            for o in rows
-        ]
+            active_org_ids = [m.org_id for m in mems if m.status == "ACTIVE"]
+            rows = (
+                db.query(Organization).filter(Organization.org_id.in_(active_org_ids)).all() if active_org_ids else []
+            )
+        out: List[Dict[str, Any]] = []
+        for o in rows:
+            m = mem_by_org.get(o.org_id)
+            out.append(
+                {
+                    "org_id": str(o.org_id),
+                    "slug": o.slug,
+                    "name": o.name,
+                    "status": o.status,
+                    "membership_role": m.role_name if m else ("ADMIN" if is_admin else None),
+                    "membership_status": m.status if m else None,
+                    "created_at": o.created_at.isoformat(),
+                }
+            )
+        return out
+
+    def switch_organization(self, db: Session, user_id: str, username: str, org_identifier: str) -> Dict[str, Any]:
+        req_org = (org_identifier or "").strip()
+        if not req_org:
+            raise PermissionError("Organization identifier is required")
+        uid = uuid.UUID(user_id)
+        org = db.query(Organization).filter_by(slug=req_org.lower()).first()
+        if not org:
+            try:
+                org = db.query(Organization).filter_by(org_id=uuid.UUID(req_org)).first()
+            except ValueError:
+                org = None
+        if not org or org.status != "ACTIVE":
+            raise PermissionError("Organization access denied")
+
+        mem = db.query(OrganizationMembership).filter_by(org_id=org.org_id, user_id=uid, status="ACTIVE").first()
+        if not mem:
+            raise PermissionError("Active organization membership required to switch workspace")
+
+        role_upper = mem.role_name.upper()
+        audit_service.record_event(
+            db,
+            tenant_id=org.slug,
+            actor_username=username,
+            actor_id=user_id,
+            action="ORGANIZATION_SWITCHED",
+            resource_type="organization",
+            resource_id=str(org.org_id),
+            after_state={"slug": org.slug, "role_name": role_upper},
+        )
+        return {
+            "org_id": str(org.org_id),
+            "slug": org.slug,
+            "name": org.name,
+            "status": org.status,
+            "role_name": role_upper,
+            "permissions": permissions_for_roles([role_upper]),
+        }
 
     def add_or_update_member(
         self,

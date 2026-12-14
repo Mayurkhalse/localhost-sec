@@ -28,6 +28,10 @@ class AddMemberRequest(BaseModel):
     role_name: str = Field("VIEWER", max_length=64)
 
 
+class SwitchOrgRequest(BaseModel):
+    org_id: str = Field(..., min_length=2, max_length=128)
+
+
 class RetentionPolicyRequest(BaseModel):
     resource_type: str = Field(..., min_length=3, max_length=64)
     retention_days: int = Field(90, ge=1, le=3650)
@@ -58,6 +62,20 @@ def list_organizations(
     user: AuthenticatedUser = Depends(require_permission("organization:view")),
 ) -> List[Dict[str, Any]]:
     return org_service.list_organizations(db, user_id=user.user_id, is_admin="ADMIN" in user.roles)
+
+
+@router.post("/orgs/switch")
+def switch_organization(
+    req: SwitchOrgRequest,
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(require_permission("organization:view")),
+) -> Dict[str, Any]:
+    try:
+        return org_service.switch_organization(
+            db, user_id=user.user_id, username=user.username, org_identifier=req.org_id
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
 
 
 @router.post("/orgs/{org_slug}/members")

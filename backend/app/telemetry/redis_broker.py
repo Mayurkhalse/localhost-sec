@@ -75,6 +75,7 @@ class RedisTelemetryBroker:
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._subscriber_task: Optional[asyncio.Task[None]] = None
         self._stop_requested = False
+        self._pubsub_ready = False
 
         self._subscribers: Set[ClientSubscription] = set()
         self._recent_events: Deque[Dict[str, Any]] = deque(maxlen=100)
@@ -158,6 +159,7 @@ class RedisTelemetryBroker:
             except asyncio.CancelledError:
                 pass
         self._subscriber_task = None
+        self._pubsub_ready = False
 
         if self._async_client is not None:
             try:
@@ -287,9 +289,9 @@ class RedisTelemetryBroker:
             try:
                 self.client.publish(channel, serialized)
                 self.degraded_mode = False
-                # If the async subscriber task is not active (e.g., sync-only test),
-                # still deliver to any local subscribers directly.
-                if self._subscriber_task is None or self._subscriber_task.done():
+                # If the async subscriber task is not active or not yet subscribed,
+                # still deliver to any local subscribers directly (seen_event_ids deduplicates).
+                if self._subscriber_task is None or self._subscriber_task.done() or not self._pubsub_ready:
                     self._schedule_local_fanout(envelope)
                 return True
             except Exception as exc:
@@ -346,6 +348,7 @@ class RedisTelemetryBroker:
 
                 pubsub = self._async_client.pubsub()
                 await pubsub.psubscribe(*self.SUBSCRIBED_PATTERNS)
+                self._pubsub_ready = True
                 logger.info("Async Redis Pub/Sub subscriber active.")
 
                 while not self._stop_requested:
@@ -375,6 +378,7 @@ class RedisTelemetryBroker:
                 await asyncio.sleep(backoff)
                 backoff = min(5.0, backoff * 2)
             finally:
+                self._pubsub_ready = False
                 if pubsub is not None:
                     try:
                         await pubsub.punsubscribe(*self.SUBSCRIBED_PATTERNS)

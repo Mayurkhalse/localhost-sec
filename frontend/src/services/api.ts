@@ -151,8 +151,20 @@ export function subscribeToTelemetry(
 
   connect();
 
+  const onAuthUpdate = () => {
+    const currentOrg = getActiveOrganizationSlug();
+    if (currentOrg !== activeOrgSnapshot) {
+      seenEventIds.clear();
+      lastEventTimestamp = null;
+      activeOrgSnapshot = currentOrg;
+      if (ws) ws.close();
+    }
+  };
+  authListeners.add(onAuthUpdate);
+
   return () => {
     isClosed = true;
+    authListeners.delete(onAuthUpdate);
     if (reconnectTimer) clearTimeout(reconnectTimer);
     if (ws) ws.close();
     onStateChange?.('disconnected');

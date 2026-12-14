@@ -103,7 +103,10 @@ class DistributedJobService:
         return self._serialize(rec)
 
     def mark_running(self, db: Session, job_id: str, worker_id: str, fencing_token: int) -> bool:
-        rec = db.query(BackgroundJobRecord).filter_by(job_id=uuid.UUID(job_id)).first()
+        q = db.query(BackgroundJobRecord).filter_by(job_id=uuid.UUID(job_id))
+        if db.bind and db.bind.dialect.name == "postgresql":
+            q = q.with_for_update()
+        rec = q.first()
         if not rec or rec.lease_owner != worker_id or int(rec.fencing_token) != int(fencing_token):
             return False
         if rec.status in ("CANCELLED", "COMPLETED", "DEAD_LETTER"):
@@ -116,7 +119,10 @@ class DistributedJobService:
     def complete_job(
         self, db: Session, job_id: str, worker_id: str, fencing_token: int, result: Dict[str, Any]
     ) -> bool:
-        rec = db.query(BackgroundJobRecord).filter_by(job_id=uuid.UUID(job_id)).first()
+        q = db.query(BackgroundJobRecord).filter_by(job_id=uuid.UUID(job_id))
+        if db.bind and db.bind.dialect.name == "postgresql":
+            q = q.with_for_update()
+        rec = q.first()
         if not rec or rec.lease_owner != worker_id or int(rec.fencing_token) != int(fencing_token):
             return False
         if rec.status == "CANCELLED":

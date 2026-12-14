@@ -149,11 +149,10 @@ async def correlation_id_middleware(request: Request, call_next):
     if request.method == "POST" and (
         request.url.path.startswith("/api/v1/ai/") or request.url.path == "/api/v1/autonomous/explain"
     ):
-        rl_tenant = (request.headers.get("X-Organization-ID") or "default").strip() or "default"
-        rl_subj = request.client.host if request.client else "unknown"
+        rl_subj = (request.client.host if request.client else "unknown").replace(":", "_")
         rl_limit = int(os.getenv("BASTIONX_AI_RATE_LIMIT", "60"))
         allowed, remaining, reset_s = redis_coordinator.check_rate_limit(
-            tenant_id=rl_tenant, subject=f"ai:{rl_subj}", limit=rl_limit, window_seconds=60
+            tenant_id="global", subject=f"ai_ip:{rl_subj}", limit=rl_limit, window_seconds=60
         )
         if not allowed:
             return JSONResponse(

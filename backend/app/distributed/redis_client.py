@@ -250,19 +250,6 @@ class RedisCoordinator:
         norm_name = lock_name.strip()[:128]
         client = self.get_client()
 
-        # Optional fast-path Redis lease check (never authoritative on its own)
-        if client is not None:
-            try:
-                rkey = self.build_key("global", "lock", norm_name)
-                acquired = client.set(rkey, owner_id, nx=True, ex=max(5, min(300, ttl_seconds)))
-                if not acquired:
-                    current = client.get(rkey)
-                    if current and current != owner_id:
-                        self.lock_failures += 1
-                        return None
-            except Exception:
-                pass
-
         # Authoritative PostgreSQL row-locked fencing token
         q = db.query(DistributedLockRecord).filter_by(lock_name=norm_name)
         if db.bind and db.bind.dialect.name == "postgresql":
@@ -278,6 +265,11 @@ class RedisCoordinator:
             )
             db.add(row)
             db.commit()
+            if client is not None:
+                try:
+                    client.set(self.build_key("global", "lock", norm_name), owner_id, ex=max(5, min(300, ttl_seconds)))
+                except Exception:
+                    pass
             return 1
 
         exp = row.lease_expires_at if row.lease_expires_at.tzinfo else row.lease_expires_at.replace(tzinfo=timezone.utc)
@@ -290,6 +282,11 @@ class RedisCoordinator:
         row.lease_expires_at = expires
         row.updated_at = now
         db.commit()
+        if client is not None:
+            try:
+                client.set(self.build_key("global", "lock", norm_name), owner_id, ex=max(5, min(300, ttl_seconds)))
+            except Exception:
+                pass
         return row.fencing_token
 
     def validate_fencing_token(self, db: Session, lock_name: str, owner_id: str, fencing_token: int) -> bool:

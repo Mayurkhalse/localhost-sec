@@ -179,11 +179,15 @@ def test_sprint_12_multi_instance_e2e_and_load():
             job_id = job_res.json()["job_id"]
 
             # Dispatch outbox via api-1 -> Redis Pub/Sub -> api-2 WebSocket client A
-            disp = httpx.post(f"{url1}/api/v1/distributed/outbox/dispatch", headers=adm_h, timeout=5.0)
-            assert disp.status_code == 200
+            # Drain any prior pending outbox events from earlier E2E tests in the same CI run
+            for _ in range(10):
+                disp = httpx.post(f"{url1}/api/v1/distributed/outbox/dispatch?limit=200", headers=adm_h, timeout=5.0)
+                assert disp.status_code == 200
+                if disp.json().get("checked", 0) < 200:
+                    break
 
             found_org_a = False
-            for _ in range(15):
+            for _ in range(100):
                 msg_a = ws_a.recv(timeout=5.0)
                 if org_a in msg_a:
                     found_org_a = True
@@ -269,7 +273,11 @@ def test_sprint_12_multi_instance_e2e_and_load():
             p95 = latencies[int(0.95 * len(latencies)) - 1]
             assert p95 < 2000.0
     finally:
-        p1.terminate()
-        p2.terminate()
-        p1.wait(timeout=5)
-        p2.wait(timeout=5)
+        for proc in (p1, p2):
+            proc.terminate()
+        for proc in (p1, p2):
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=3)

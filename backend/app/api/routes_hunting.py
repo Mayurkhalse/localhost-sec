@@ -16,7 +16,12 @@ from backend.app.enterprise.audit_service import audit_service
 from backend.app.threat_hunting.attack_graph import AttackGraphQuery, attack_graph_service
 from backend.app.threat_hunting.engine import threat_hunting_engine
 from backend.app.threat_hunting.investigation_service import investigation_service
-from backend.db.models import InvestigationAuditRecord, InvestigationCollaboration, InvestigationRecord
+from backend.db.models import (
+    InvestigationAuditRecord,
+    InvestigationCollaboration,
+    InvestigationRecord,
+    SecurityIncident,
+)
 from backend.db.postgres import get_db
 
 router_hunting = APIRouter(prefix="/api/v1/hunting", tags=["Threat Hunting"])
@@ -162,6 +167,14 @@ def build_attack_graph(
     user: AuthenticatedUser = Depends(require_permission("incidents:view")),
 ) -> Dict[str, Any]:
     eff_scope = _resolve_tenant_scope(user, req.scope_id if req.scope_id != "default" else None) or "default"
+    if req.incident_id and user.tenant_id != "default":
+        try:
+            inc_uuid = uuid.UUID(req.incident_id)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid incident_id format")
+        inc = db.query(SecurityIncident).filter(SecurityIncident.incident_id == inc_uuid).first()
+        if inc and not (inc.correlation_key or "").startswith(f"{user.tenant_id}:"):
+            raise HTTPException(status_code=403, detail="Cross-tenant incident access denied")
     try:
         return attack_graph_service.build_graph(
             db,

@@ -141,6 +141,9 @@ class AttackGraphService:
 
     def cleanup_scope(self, scope_id: str) -> int:
         """Deletes only explicitly scoped test-owned AttackNodes in Neo4j."""
+        clean_scope = (scope_id or "").strip()
+        if not clean_scope or clean_scope in {"default", "*"}:
+            raise ValueError("Explicit non-default scope_id is required for cleanup_scope")
         drv = self._get_sync_neo4j_driver()
         if not drv:
             return 0
@@ -152,7 +155,7 @@ class AttackGraphService:
                     DETACH DELETE n
                     RETURN count(n) AS deleted
                     """,
-                    scope_id=scope_id.strip(),
+                    scope_id=clean_scope,
                 ).single()
                 return int(rec["deleted"]) if rec else 0
         finally:

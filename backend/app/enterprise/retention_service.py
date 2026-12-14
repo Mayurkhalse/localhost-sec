@@ -124,28 +124,25 @@ class RetentionService:
                 summary["results"][pol.resource_type] = {"eligible": 0, "deleted": 0, "skipped": "LEGAL_HOLD"}
                 continue
             cutoff = datetime.now(timezone.utc) - timedelta(days=pol.retention_days)
+            is_pg = bool(db.bind and db.bind.dialect.name == "postgresql")
             eligible_rows: List[Any] = []
             if pol.resource_type == "hunts":
-                eligible_rows = (
-                    db.query(HuntRecord)
-                    .filter(HuntRecord.scope_id == t_id, HuntRecord.created_at < cutoff)
-                    .limit(bounded)
-                    .all()
-                )
+                q = db.query(HuntRecord).filter(HuntRecord.scope_id == t_id, HuntRecord.created_at < cutoff)
+                if is_pg:
+                    q = q.with_for_update(skip_locked=True)
+                eligible_rows = q.limit(bounded).all()
             elif pol.resource_type == "anomalies":
-                eligible_rows = (
-                    db.query(AnomalyRecord)
-                    .filter(AnomalyRecord.scope_id == t_id, AnomalyRecord.detected_at < cutoff)
-                    .limit(bounded)
-                    .all()
-                )
+                q = db.query(AnomalyRecord).filter(AnomalyRecord.scope_id == t_id, AnomalyRecord.detected_at < cutoff)
+                if is_pg:
+                    q = q.with_for_update(skip_locked=True)
+                eligible_rows = q.limit(bounded).all()
             elif pol.resource_type == "attack_graphs":
-                eligible_rows = (
-                    db.query(AttackGraphMetadata)
-                    .filter(AttackGraphMetadata.scope_id == t_id, AttackGraphMetadata.created_at < cutoff)
-                    .limit(bounded)
-                    .all()
+                q = db.query(AttackGraphMetadata).filter(
+                    AttackGraphMetadata.scope_id == t_id, AttackGraphMetadata.created_at < cutoff
                 )
+                if is_pg:
+                    q = q.with_for_update(skip_locked=True)
+                eligible_rows = q.limit(bounded).all()
 
             deleted_cnt = 0
             if not dry_run:

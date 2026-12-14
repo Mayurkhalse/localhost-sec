@@ -66,15 +66,27 @@ def _authorize_ws(websocket: WebSocket, required_permission: str = "telemetry:vi
             u = db.query(User).filter_by(user_id=uid).first()
             if u is not None and not u.is_active:
                 return None
-            mem = db.query(OrganizationMembership).filter_by(user_id=uid, status="ACTIVE").first()
-            if mem:
-                org = db.query(Organization).filter_by(org_id=mem.org_id).first()
+            req_org = (websocket.query_params.get("org_id") or websocket.headers.get("x-organization-id") or "").strip()
+            if req_org and req_org != "default":
+                org = db.query(Organization).filter_by(slug=req_org).first()
                 if not org or org.status != "ACTIVE":
                     return None
+                mem = (
+                    db.query(OrganizationMembership).filter_by(org_id=org.org_id, user_id=uid, status="ACTIVE").first()
+                )
+                if not mem:
+                    return None
                 roles = [mem.role_name.upper()]
-            elif db.query(OrganizationMembership).filter_by(user_id=uid).first() is not None:
-                # Membership revoked/suspended
-                return None
+            else:
+                mem = db.query(OrganizationMembership).filter_by(user_id=uid, status="ACTIVE").first()
+                if mem:
+                    org = db.query(Organization).filter_by(org_id=mem.org_id).first()
+                    if not org or org.status != "ACTIVE":
+                        return None
+                    roles = [mem.role_name.upper()]
+                elif db.query(OrganizationMembership).filter_by(user_id=uid).first() is not None:
+                    # Membership revoked/suspended
+                    return None
         finally:
             db.close()
 

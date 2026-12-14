@@ -51,6 +51,7 @@ class EnterpriseAuditService:
         before_state: Optional[Dict[str, Any]] = None,
         after_state: Optional[Dict[str, Any]] = None,
         source: str = "api",
+        commit: bool = True,
     ) -> str:
         ev_id = uuid.uuid4()
         row = EnterpriseAuditEvent(
@@ -70,7 +71,10 @@ class EnterpriseAuditService:
         )
         with self._lock:
             db.add(row)
-            db.commit()
+            if commit:
+                db.commit()
+            else:
+                db.flush()
         return str(ev_id)
 
     def list_events(

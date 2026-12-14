@@ -8,14 +8,15 @@ import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
-from typing import Optional, Set
+from typing import Any, Dict, Optional, Set
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from backend.app.auth.security import decode_access_token, permissions_for_roles
+from backend.app.distributed.outbox import outbox_service
 from backend.app.telemetry.redis_broker import broker
 from backend.db.models import Organization, OrganizationMembership, User
-from backend.db.postgres import SessionLocal
+from backend.db.postgres import get_db
 
 router = APIRouter(tags=["WebSockets"])
 logger = logging.getLogger("localhost.ws")
@@ -50,7 +51,7 @@ def _extract_ws_token(websocket: WebSocket) -> Optional[str]:
     return None
 
 
-def _authorize_ws(websocket: WebSocket, required_permission: str = "telemetry:view") -> Optional[str]:
+def _authorize_ws(websocket: WebSocket, required_permission: str = "telemetry:view") -> Optional[Dict[str, Any]]:
     token = _extract_ws_token(websocket)
     if not token:
         return None
@@ -60,8 +61,10 @@ def _authorize_ws(websocket: WebSocket, required_permission: str = "telemetry:vi
         roles = [str(r) for r in raw_roles] if isinstance(raw_roles, list) else []
         sub_str = str(claims.get("sub") or "")
         uid = uuid.UUID(sub_str)
+        tenant_id = "default"
 
-        db = SessionLocal()
+        db_gen = get_db()
+        db = next(db_gen)
         try:
             u = db.query(User).filter_by(user_id=uid).first()
             if u is not None and not u.is_active:
@@ -77,6 +80,7 @@ def _authorize_ws(websocket: WebSocket, required_permission: str = "telemetry:vi
                 if not mem:
                     return None
                 roles = [mem.role_name.upper()]
+                tenant_id = org.slug
             else:
                 mem = db.query(OrganizationMembership).filter_by(user_id=uid, status="ACTIVE").first()
                 if mem:
@@ -84,23 +88,30 @@ def _authorize_ws(websocket: WebSocket, required_permission: str = "telemetry:vi
                     if not org or org.status != "ACTIVE":
                         return None
                     roles = [mem.role_name.upper()]
+                    tenant_id = org.slug
                 elif db.query(OrganizationMembership).filter_by(user_id=uid).first() is not None:
                     # Membership revoked/suspended
                     return None
         finally:
-            db.close()
+            db_gen.close()
 
         perms = permissions_for_roles(roles)
         if required_permission not in perms:
             return None
-        return sub_str or "authenticated"
+        return {"user_id": sub_str or "authenticated", "tenant_id": tenant_id, "permissions": perms}
     except Exception:
         return None
 
 
-async def _stream_subscription(websocket: WebSocket, experiment_id: Optional[str], stream_label: str) -> None:
+async def _stream_subscription(
+    websocket: WebSocket,
+    experiment_id: Optional[str],
+    stream_label: str,
+    tenant_id: str = "default",
+    user_id: Optional[str] = None,
+) -> None:
     await ws_manager.connect(websocket)
-    subscription = broker.register_client(experiment_id=experiment_id)
+    subscription = broker.register_client(experiment_id=experiment_id, tenant_id=tenant_id, user_id=user_id)
     lazy_init = broker._subscriber_task is None or broker._subscriber_task.done()
 
     try:
@@ -109,17 +120,44 @@ async def _stream_subscription(websocket: WebSocket, experiment_id: Optional[str
 
         await websocket.send_json(
             {
+                "event_id": str(uuid.uuid4()),
                 "event_type": "websocket.connected",
+                "tenant_id": tenant_id,
                 "experiment_id": experiment_id or "platform",
                 "client_id": subscription.client_id,
                 "degraded_mode": broker.degraded_mode,
+                "schema_version": "1.0",
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             }
         )
 
+        # Replay missed outbox events when ?since=ISO_TIMESTAMP is supplied on reconnect
+        since_ts = websocket.query_params.get("since")
+        if since_ts and tenant_id:
+            db_gen = get_db()
+            db = next(db_gen)
+            try:
+                missed = outbox_service.list_events_since(db, tenant_id=tenant_id, since_iso=since_ts, limit=50)
+                for ev in missed:
+                    ev_id = str(ev.get("event_id") or "")
+                    if ev_id and ev_id not in subscription.seen_event_ids:
+                        subscription.seen_event_ids.append(ev_id)
+                        await websocket.send_json(ev)
+            finally:
+                db_gen.close()
+
         while True:
-            event = await subscription.queue.get()
-            await websocket.send_json(event)
+            try:
+                event = await asyncio.wait_for(subscription.queue.get(), timeout=20.0)
+                await websocket.send_json(event)
+            except asyncio.TimeoutError:
+                await websocket.send_json(
+                    {
+                        "event_type": "websocket.heartbeat",
+                        "tenant_id": tenant_id,
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                    }
+                )
 
     except WebSocketDisconnect:
         pass
@@ -140,18 +178,34 @@ async def websocket_experiment_telemetry(websocket: WebSocket, experiment_id: st
     Real-time WebSocket endpoint streaming simulation & training telemetry.
     Validates JWT + telemetry:view when credentials are supplied.
     """
-    if _extract_ws_token(websocket) is not None and _authorize_ws(websocket, "telemetry:view") is None:
-        await websocket.close(code=1008)
-        return
-    await _stream_subscription(websocket, experiment_id=experiment_id, stream_label=experiment_id)
+    auth_ctx: Optional[Dict[str, Any]] = None
+    if _extract_ws_token(websocket) is not None:
+        auth_ctx = _authorize_ws(websocket, "telemetry:view")
+        if auth_ctx is None:
+            await websocket.close(code=1008)
+            return
+    await _stream_subscription(
+        websocket,
+        experiment_id=experiment_id,
+        stream_label=experiment_id,
+        tenant_id=(auth_ctx or {}).get("tenant_id", "default"),
+        user_id=(auth_ctx or {}).get("user_id"),
+    )
 
 
 @router.websocket("/ws/v1/platform/events")
 async def websocket_platform_events(websocket: WebSocket) -> None:
     """
-    RBAC-enforced unified platform event stream (requires valid JWT + telemetry:view).
+    RBAC-enforced, tenant-scoped unified platform event stream (requires valid JWT + telemetry:view).
     """
-    if _authorize_ws(websocket, "telemetry:view") is None:
+    auth_ctx = _authorize_ws(websocket, "telemetry:view")
+    if auth_ctx is None:
         await websocket.close(code=1008)
         return
-    await _stream_subscription(websocket, experiment_id=None, stream_label="platform")
+    await _stream_subscription(
+        websocket,
+        experiment_id=None,
+        stream_label="platform",
+        tenant_id=auth_ctx["tenant_id"],
+        user_id=auth_ctx["user_id"],
+    )

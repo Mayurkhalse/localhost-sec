@@ -55,6 +55,7 @@ from backend.app.api.routes_hunting import router_attack_graph, router_hunting, 
 from backend.app.api.routes_intelligence import router as router_intelligence
 from backend.app.api.routes_platform import router as router_platform
 from backend.app.api.routes_autonomous import router as router_autonomous
+from backend.app.api.routes_distributed import get_instance_id, router as router_distributed
 from backend.app.api.websocket_handler import ws_manager
 from backend.app.auth.security import AuthenticatedUser, require_permission
 from backend.db.postgres import get_db
@@ -139,8 +140,34 @@ _obs_counts = {"requests_total": 0, "errors_4xx": 0, "errors_5xx": 0}
 
 @app.middleware("http")
 async def correlation_id_middleware(request: Request, call_next):
+    from backend.app.distributed.redis_client import redis_coordinator
+
     corr_id = request.headers.get("X-Correlation-ID") or str(uuid.uuid4())
     request.state.correlation_id = corr_id
+    inst_id = get_instance_id()
+
+    if request.method == "POST" and (
+        request.url.path.startswith("/api/v1/ai/") or request.url.path == "/api/v1/autonomous/explain"
+    ):
+        rl_tenant = (request.headers.get("X-Organization-ID") or "default").strip() or "default"
+        rl_subj = request.client.host if request.client else "unknown"
+        rl_limit = int(os.getenv("BASTIONX_AI_RATE_LIMIT", "60"))
+        allowed, remaining, reset_s = redis_coordinator.check_rate_limit(
+            tenant_id=rl_tenant, subject=f"ai:{rl_subj}", limit=rl_limit, window_seconds=60
+        )
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Distributed rate limit exceeded for AI endpoint"},
+                headers={
+                    "X-Correlation-ID": corr_id,
+                    "X-Instance-ID": inst_id,
+                    "X-RateLimit-Limit": str(rl_limit),
+                    "X-RateLimit-Remaining": str(remaining),
+                    "Retry-After": str(reset_s),
+                },
+            )
+
     t0 = _time.perf_counter()
     response = await call_next(request)
     dt_ms = round((_time.perf_counter() - t0) * 1000.0, 2)
@@ -154,6 +181,7 @@ async def correlation_id_middleware(request: Request, call_next):
         _json.dumps(
             {
                 "event": "http_request",
+                "instance_id": inst_id,
                 "correlation_id": corr_id,
                 "method": request.method,
                 "path": request.url.path,
@@ -163,6 +191,7 @@ async def correlation_id_middleware(request: Request, call_next):
         )
     )
     response.headers["X-Correlation-ID"] = corr_id
+    response.headers["X-Instance-ID"] = inst_id
     return response
 
 
@@ -200,6 +229,7 @@ app.include_router(router_attack_graph)
 app.include_router(router_investigations)
 app.include_router(router_enterprise)
 app.include_router(router_autonomous)
+app.include_router(router_distributed)
 
 
 frontend_dist_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "dist"))
@@ -241,7 +271,11 @@ def root(request: Request):
 
 @app.get("/api/v1/health/live")
 def health_live():
-    return {"status": "alive", "timestamp": datetime.now(timezone.utc).isoformat()}
+    return {
+        "status": "alive",
+        "instance_id": get_instance_id(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 @app.get("/api/v1/health/ready")
@@ -256,8 +290,9 @@ def health_ready(db: Session = Depends(get_db)):
     broker_st = broker.get_status()
     payload = {
         "status": "ready" if db_ok else "unavailable",
+        "instance_id": get_instance_id(),
         "database": "ok" if db_ok else "error",
-        "redis": "ok" if broker_st.get("is_connected") else "degraded",
+        "redis": "ok" if broker_st.get("redis_connected") else "degraded",
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
     return JSONResponse(status_code=200 if db_ok else 503, content=payload)

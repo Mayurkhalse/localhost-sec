@@ -29,12 +29,15 @@ WS_CLIENT_QUEUE_SIZE = int(os.getenv("WS_CLIENT_QUEUE_SIZE", "100"))
 
 @dataclass(eq=False)
 class ClientSubscription:
-    """Represents a single WebSocket subscriber with its own bounded queue."""
+    """Represents a single WebSocket subscriber with its own bounded queue and tenant scope."""
 
     client_id: str
     experiment_id: Optional[str]
     queue: asyncio.Queue[Dict[str, Any]]
+    tenant_id: str = "default"
+    user_id: Optional[str] = None
     dropped_events: int = 0
+    seen_event_ids: Deque[str] = field(default_factory=lambda: deque(maxlen=256))
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
@@ -77,6 +80,7 @@ class RedisTelemetryBroker:
         self._recent_events: Deque[Dict[str, Any]] = deque(maxlen=100)
         self.malformed_events_count = 0
         self.published_events_count = 0
+        self.duplicate_events_count = 0
 
         self._connect_sync()
 
@@ -175,12 +179,19 @@ class RedisTelemetryBroker:
         self.is_connected = False
         self.degraded_mode = True
 
-    def register_client(self, experiment_id: Optional[str] = None) -> ClientSubscription:
-        """Registers a WebSocket client with an independent bounded asyncio.Queue."""
+    def register_client(
+        self,
+        experiment_id: Optional[str] = None,
+        tenant_id: str = "default",
+        user_id: Optional[str] = None,
+    ) -> ClientSubscription:
+        """Registers a WebSocket client with an independent bounded asyncio.Queue and tenant scope."""
         sub = ClientSubscription(
             client_id=str(uuid.uuid4()),
             experiment_id=experiment_id,
             queue=asyncio.Queue(maxsize=self.queue_size),
+            tenant_id=(tenant_id or "default").strip(),
+            user_id=user_id,
         )
         self._subscribers.add(sub)
         return sub
@@ -193,8 +204,13 @@ class RedisTelemetryBroker:
     def build_event_envelope(channel: str, event_data: Dict[str, Any]) -> Dict[str, Any]:
         """Normalizes an event payload into a consistent envelope while preserving existing fields."""
         envelope = dict(event_data)
+        for bad_key in ("password", "secret", "token", "api_key", "authorization"):
+            envelope.pop(bad_key, None)
         envelope.setdefault("event_id", str(uuid.uuid4()))
         envelope.setdefault("event_type", channel)
+        envelope.setdefault("tenant_id", "default")
+        envelope.setdefault("correlation_id", "system")
+        envelope.setdefault("resource_id", str(envelope.get("experiment_id") or ""))
         envelope.setdefault("schema_version", "1.0")
         if "timestamp" not in envelope:
             envelope["timestamp"] = datetime.now(timezone.utc).isoformat()
@@ -205,10 +221,19 @@ class RedisTelemetryBroker:
         return envelope
 
     def _enqueue_for_client(self, sub: ClientSubscription, event: Dict[str, Any]) -> None:
-        """Non-blocking delivery to a single client queue with drop-oldest overflow."""
+        """Non-blocking delivery to a single client queue with tenant isolation, dedup, and drop-oldest."""
+        event_tenant = str(event.get("tenant_id") or "default").strip()
+        if event_tenant != "default" and sub.tenant_id != event_tenant:
+            return
         if sub.experiment_id and event.get("experiment_id"):
             if event["experiment_id"] != sub.experiment_id:
                 return
+        ev_id = str(event.get("event_id") or "")
+        if ev_id:
+            if ev_id in sub.seen_event_ids:
+                self.duplicate_events_count += 1
+                return
+            sub.seen_event_ids.append(ev_id)
         if sub.queue.full():
             try:
                 sub.queue.get_nowait()
@@ -372,6 +397,7 @@ class RedisTelemetryBroker:
             "queue_size": self.queue_size,
             "published_events": self.published_events_count,
             "malformed_events": self.malformed_events_count,
+            "duplicate_events": self.duplicate_events_count,
             "subscriber_task_running": bool(self._subscriber_task and not self._subscriber_task.done()),
         }
 

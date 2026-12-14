@@ -1,22 +1,27 @@
 """
-Evidence-Backed Attack Graph Intelligence (Sprint 07 Phase 2).
+Evidence-Backed Attack Graph Intelligence (Sprint 07 / 07.1).
 Constructs bounded, scope-isolated attack graphs from persisted AEGIS/intel evidence
-and persists/queries Neo4j 5 when available, returning an explicit degraded state offline.
+and persists/queries Neo4j 5 via idempotent Cypher MERGE when available,
+returning an explicit degraded state offline.
 """
 
+import os
+import socket
 import time
 import uuid
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.app.intelligence.service import intel_service
 from backend.db.models import AttackGraphMetadata, SecurityIncident
-from backend.db.neo4j_ephemeral import EphemeralGraphManager
+from backend.db.neo4j_ephemeral import NEO4J_PASSWORD, NEO4J_URI, NEO4J_USER, EphemeralGraphManager
 
 MAX_GRAPH_DEPTH = 5
 MAX_GRAPH_NODES = 100
+VALID_RELATIONSHIPS = {"ORIGINATED_FROM", "TARGETS", "MAPS_TO", "ENRICHED_BY"}
 
 
 class AttackGraphNode(BaseModel):
@@ -65,10 +70,94 @@ class AttackGraphExplanation(BaseModel):
 
 
 class AttackGraphService:
-    """Constructs evidence-backed attack graphs with Neo4j persistence and explicit degraded fallback."""
+    """Constructs evidence-backed attack graphs with live Neo4j persistence and explicit degraded fallback."""
 
     def __init__(self, graph_manager: Optional[EphemeralGraphManager] = None) -> None:
         self.graph_manager = graph_manager or EphemeralGraphManager()
+
+    def _get_sync_neo4j_driver(self):
+        # Respect injected offline mock graph_manager (used in unit tests)
+        if not isinstance(self.graph_manager, EphemeralGraphManager):
+            return self.graph_manager._get_driver()
+
+        uri = os.getenv("NEO4J_URI", self.graph_manager.uri or NEO4J_URI)
+        user = os.getenv("NEO4J_USER", self.graph_manager.user or NEO4J_USER)
+        password = os.getenv("NEO4J_PASSWORD", self.graph_manager.password or NEO4J_PASSWORD)
+        try:
+            parsed = urlparse(uri)
+            host = parsed.hostname or "localhost"
+            port = parsed.port or 7687
+            with socket.create_connection((host, port), timeout=0.15):
+                pass
+            from neo4j import GraphDatabase
+
+            drv = GraphDatabase.driver(uri, auth=(user, password), connection_timeout=1.0)
+            drv.verify_connectivity()
+            return drv
+        except Exception:
+            return None
+
+    def _persist_to_neo4j(
+        self, driver: Any, scope: str, nodes: List[AttackGraphNode], edges: List[AttackGraphEdge]
+    ) -> int:
+        persisted_paths = 0
+        with driver.session() as session:
+            for n in nodes:
+                session.run(
+                    """
+                    MERGE (a:AttackNode {node_id: $node_id, scope_id: $scope_id})
+                    SET a.node_type = $node_type, a.label = $label
+                    """,
+                    node_id=n.node_id,
+                    scope_id=scope,
+                    node_type=n.node_type,
+                    label=n.label,
+                )
+            for e in edges:
+                rel = e.relationship if e.relationship in VALID_RELATIONSHIPS else "TARGETS"
+                session.run(
+                    f"""
+                    MATCH (s:AttackNode {{node_id: $src, scope_id: $scope_id}})
+                    MATCH (t:AttackNode {{node_id: $tgt, scope_id: $scope_id}})
+                    MERGE (s)-[r:{rel} {{edge_id: $edge_id, scope_id: $scope_id}}]->(t)
+                    SET r.evidence_ref = $evidence_ref, r.confidence = $confidence
+                    """,
+                    src=e.source_id,
+                    tgt=e.target_id,
+                    scope_id=scope,
+                    edge_id=e.edge_id,
+                    evidence_ref=e.evidence_ref,
+                    confidence=float(e.confidence),
+                )
+            rec = session.run(
+                """
+                MATCH (s:AttackNode {scope_id: $scope_id})-[r]->(t:AttackNode {scope_id: $scope_id})
+                RETURN count(r) AS rel_count
+                """,
+                scope_id=scope,
+            ).single()
+            persisted_paths = int(rec["rel_count"]) if rec else 0
+        return persisted_paths
+
+    def cleanup_scope(self, scope_id: str) -> int:
+        """Deletes only explicitly scoped test-owned AttackNodes in Neo4j."""
+        drv = self._get_sync_neo4j_driver()
+        if not drv:
+            return 0
+        try:
+            with drv.session() as session:
+                rec = session.run(
+                    """
+                    MATCH (n:AttackNode {scope_id: $scope_id})
+                    DETACH DELETE n
+                    RETURN count(n) AS deleted
+                    """,
+                    scope_id=scope_id.strip(),
+                ).single()
+                return int(rec["deleted"]) if rec else 0
+        finally:
+            if hasattr(drv, "close"):
+                drv.close()
 
     def build_graph(self, db: Session, query: AttackGraphQuery) -> AttackGraphExplanation:
         t0 = time.monotonic()
@@ -178,11 +267,24 @@ class AttackGraphService:
                 )
             )
 
-        driver = self.graph_manager._get_driver()
-        neo4j_ok = driver is not None
-        degraded = not neo4j_ok
+        neo4j_ok = False
+        degraded = True
+        rel_count = 0
+        driver = self._get_sync_neo4j_driver()
+        if driver is not None:
+            try:
+                rel_count = self._persist_to_neo4j(driver, scope, list(nodes.values()), edges)
+                neo4j_ok = True
+                degraded = False
+            except Exception:
+                neo4j_ok = False
+                degraded = True
+            finally:
+                if hasattr(driver, "close"):
+                    driver.close()
+
         detail = (
-            "Attack graph constructed from persisted evidence (Neo4j connected)"
+            f"Attack graph persisted in Neo4j 5 ({rel_count} scoped relationships)"
             if neo4j_ok
             else "DEGRADED: Neo4j unavailable; constructed evidence-backed graph from PostgreSQL records without fabrication"
         )

@@ -18,9 +18,16 @@ RUN pip install --no-cache-dir --upgrade pip \
 COPY backend ./backend
 COPY system-docs ./system-docs
 
+# Non-root execution user
+RUN groupadd -r bastionx && useradd -r -g bastionx -u 10001 bastionx && chown -R bastionx:bastionx /app
+USER bastionx
+
 ENV PYTHONPATH=/app
 ENV PORT=8000
 
 EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8000/health || exit 1
 
 CMD ["python", "-m", "backend.app.worker_server"]

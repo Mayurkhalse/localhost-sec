@@ -56,30 +56,76 @@ export async function fetchScenarios() {
   return res.json();
 }
 
+export type WsConnectionState = 'connected' | 'reconnecting' | 'disconnected' | 'degraded' | 'resynchronizing';
+
 export function subscribeToTelemetry(
   experimentId: string,
   onMessage: (data: LiveTelemetryMessage) => void,
-  onError?: (err: Event) => void
+  onError?: (err: Event) => void,
+  onStateChange?: (state: WsConnectionState) => void
 ): () => void {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const params = new URLSearchParams();
-  const tok = getAuthToken();
-  const org = getActiveOrganizationSlug();
-  if (tok) params.set('token', tok);
-  if (org && org !== 'default') params.set('org_id', org);
-  const qs = params.toString();
-  const wsUrl = `${protocol}//${window.location.host}/ws/v1/experiments/${experimentId}${qs ? `?${qs}` : ''}`;
-  
   let ws: WebSocket | null = null;
   let isClosed = false;
+  let reconnectAttempt = 0;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastEventTimestamp: string | null = null;
+  const seenEventIds = new Set<string>();
+  let activeOrgSnapshot = getActiveOrganizationSlug();
+
+  function recordSeen(id: string): boolean {
+    if (!id) return true;
+    if (seenEventIds.has(id)) return false;
+    seenEventIds.add(id);
+    if (seenEventIds.size > 512) {
+      const first = seenEventIds.values().next().value;
+      if (first) seenEventIds.delete(first);
+    }
+    return true;
+  }
+
+  function buildWsUrl(): string {
+    const params = new URLSearchParams();
+    const tok = getAuthToken();
+    const org = getActiveOrganizationSlug();
+    if (tok) params.set('token', tok);
+    if (org && org !== 'default') params.set('org_id', org);
+    if (lastEventTimestamp) params.set('since', lastEventTimestamp);
+    const qs = params.toString();
+    return `${protocol}//${window.location.host}/ws/v1/experiments/${experimentId}${qs ? `?${qs}` : ''}`;
+  }
 
   function connect() {
     if (isClosed) return;
-    ws = new WebSocket(wsUrl);
+    if (reconnectAttempt > 0) {
+      onStateChange?.(lastEventTimestamp ? 'resynchronizing' : 'reconnecting');
+    }
+    ws = new WebSocket(buildWsUrl());
+
+    ws.onopen = () => {
+      reconnectAttempt = 0;
+      onStateChange?.('connected');
+    };
 
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
+        if (!data || typeof data !== 'object') return;
+        const currentOrg = getActiveOrganizationSlug();
+        if (currentOrg !== activeOrgSnapshot) {
+          // Tenant switched; drop stale events and reconnect under new org scope
+          seenEventIds.clear();
+          lastEventTimestamp = null;
+          activeOrgSnapshot = currentOrg;
+          ws?.close();
+          return;
+        }
+        if (data.event_type === 'websocket.heartbeat') return;
+        if (data.event_type === 'websocket.connected') {
+          onStateChange?.(data.degraded_mode ? 'degraded' : 'connected');
+        }
+        if (typeof data.event_id === 'string' && !recordSeen(data.event_id)) return;
+        if (typeof data.timestamp === 'string') lastEventTimestamp = data.timestamp;
         onMessage(data);
       } catch (e) {
         console.error('Failed to parse WS telemetry:', e);
@@ -92,8 +138,13 @@ export function subscribeToTelemetry(
 
     ws.onclose = () => {
       if (!isClosed) {
-        // Auto-reconnect after 2s
-        setTimeout(connect, 2000);
+        onStateChange?.('reconnecting');
+        const base = Math.min(15000, 1000 * Math.pow(2, reconnectAttempt));
+        const jitter = Math.floor(Math.random() * 500);
+        reconnectAttempt += 1;
+        reconnectTimer = setTimeout(connect, base + jitter);
+      } else {
+        onStateChange?.('disconnected');
       }
     };
   }
@@ -102,7 +153,9 @@ export function subscribeToTelemetry(
 
   return () => {
     isClosed = true;
+    if (reconnectTimer) clearTimeout(reconnectTimer);
     if (ws) ws.close();
+    onStateChange?.('disconnected');
   };
 }
 

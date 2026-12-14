@@ -31,7 +31,7 @@ from backend.app.ops.secrets_provider import (
     VaultKV2SecretsProvider,
     redact_secret,
 )
-from backend.db.postgres import engine, get_db, init_db
+from backend.db.postgres import get_db, init_db
 
 
 @pytest.mark.e2e
@@ -185,9 +185,10 @@ def test_offhost_encrypted_backup_scheduler_and_retention(tmp_path):
     enc_key = f"s15-enc-{uuid.uuid4().hex[:8]}"
 
     db = next(get_db())
+    active_engine = db.get_bind()
     try:
         r1 = backup_scheduler.run_scheduled_backup(
-            engine=engine,
+            engine=active_engine,
             staging_dir=tmp_path / "staging",
             offhost_store=store,
             hmac_key=hmac_key,
@@ -212,7 +213,7 @@ def test_offhost_encrypted_backup_scheduler_and_retention(tmp_path):
 
         # Run 2 more backups with retention_keep=2 -> last_known_good_key preserved & total <= 2
         r2 = backup_scheduler.run_scheduled_backup(
-            engine=engine,
+            engine=active_engine,
             staging_dir=tmp_path / "staging",
             offhost_store=store,
             hmac_key=hmac_key,
@@ -220,7 +221,7 @@ def test_offhost_encrypted_backup_scheduler_and_retention(tmp_path):
             retention_keep=2,
         )
         r3 = backup_scheduler.run_scheduled_backup(
-            engine=engine,
+            engine=active_engine,
             staging_dir=tmp_path / "staging",
             offhost_store=store,
             hmac_key=hmac_key,

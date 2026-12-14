@@ -135,11 +135,15 @@ class BackupSchedulerService:
                 # Safe retention cleanup: never delete last_known_good_key
                 all_enc = sorted(k for k in offhost_store.list_objects("postgres/") if k.endswith(".enc"))
                 if retention_keep > 0 and len(all_enc) > retention_keep:
-                    for old_k in all_enc[: len(all_enc) - retention_keep]:
+                    remaining = len(all_enc)
+                    for old_k in all_enc:
+                        if remaining <= retention_keep:
+                            break
                         if old_k == obj_key or old_k == self.last_known_good_key:
                             continue
                         offhost_store.delete_object(old_k)
                         offhost_store.delete_object(old_k.replace(".json.gz.enc", ".meta.json"))
+                        remaining -= 1
 
                 self.last_success_ts = time.time()
                 self.consecutive_failures = 0

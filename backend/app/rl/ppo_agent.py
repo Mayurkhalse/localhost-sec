@@ -258,7 +258,7 @@ class PPOAgent:
 
     def load_checkpoint(self, filepath: str):
         """Loads policy checkpoint from disk."""
-        checkpoint = torch.load(filepath, map_location=self.device)
+        checkpoint = torch.load(filepath, map_location=self.device, weights_only=True)
         self.policy.load_state_dict(checkpoint["policy_state_dict"])
         if "optimizer_state_dict" in checkpoint:
             self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])

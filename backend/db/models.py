@@ -786,6 +786,125 @@ class InvestigationCollaboration(Base):
 
 
 # ============================================================================
+# SPRINT 11: AUTONOMOUS DEFENSE INTELLIGENCE & CONTROLLED ORCHESTRATION
+# ============================================================================
+
+
+class AttackForecastRecord(Base):
+    __tablename__ = "attack_forecasts"
+
+    forecast_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[str] = mapped_column(String(128), default="default", nullable=False)
+    incident_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("security_incidents.incident_id", ondelete="SET NULL"), nullable=True
+    )
+    investigation_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("investigation_records.investigation_id", ondelete="SET NULL"), nullable=True
+    )
+    predicted_technique: Mapped[str] = mapped_column(String(32), nullable=False)
+    predicted_tactic: Mapped[str] = mapped_column(String(64), nullable=False)
+    supporting_evidence: Mapped[List[Dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    missing_evidence: Mapped[List[str]] = mapped_column(JSON, default=list, nullable=False)
+    confidence: Mapped[float] = mapped_column(Numeric(5, 4), default=0.0, nullable=False)
+    horizon_hours: Mapped[int] = mapped_column(Integer, default=24, nullable=False)
+    provenance: Mapped[str] = mapped_column(String(128), default="mitre_chain_markov_v1", nullable=False)
+    epistemic_label: Mapped[str] = mapped_column(String(32), default="PREDICTED", nullable=False)
+    uncertainty_note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    explanation: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)  # ACTIVE | EXPIRED | SUPERSEDED
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class StrategyEvaluationRecord(Base):
+    __tablename__ = "strategy_evaluations"
+
+    evaluation_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[str] = mapped_column(String(128), default="default", nullable=False)
+    incident_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("security_incidents.incident_id", ondelete="SET NULL"), nullable=True
+    )
+    investigation_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("investigation_records.investigation_id", ondelete="SET NULL"), nullable=True
+    )
+    strategy_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    candidate_strategy: Mapped[Dict[str, int]] = mapped_column(JSON, default=dict, nullable=False)
+    threat_context: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    expected_effectiveness: Mapped[float] = mapped_column(Numeric(5, 4), default=0.0, nullable=False)
+    residual_risk: Mapped[float] = mapped_column(Numeric(5, 4), default=0.0, nullable=False)
+    operational_impact: Mapped[float] = mapped_column(Numeric(5, 4), default=0.0, nullable=False)
+    resource_cost: Mapped[float] = mapped_column(Numeric(5, 4), default=0.0, nullable=False)
+    confidence: Mapped[float] = mapped_column(Numeric(5, 4), default=0.0, nullable=False)
+    limitations: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    ddps_allowed: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    ddps_reasons: Mapped[List[str]] = mapped_column(JSON, default=list, nullable=False)
+    supporting_evidence: Mapped[List[str]] = mapped_column(JSON, default=list, nullable=False)
+    recommended_approval_required: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    rationale: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class PolicyEvaluationRecord(Base):
+    __tablename__ = "policy_evaluations"
+
+    policy_eval_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[str] = mapped_column(String(128), default="default", nullable=False)
+    policy_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    baseline_version: Mapped[str] = mapped_column(String(64), default="baseline-v1", nullable=False)
+    evaluation_dataset: Mapped[str] = mapped_column(String(128), default="held_out_t1190_t1048", nullable=False)
+    candidate_policy: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    metrics: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    held_out_metrics: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    ddps_passed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    safety_passed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(32), default="EVALUATED", nullable=False
+    )  # EVALUATED | REJECTED | PROMOTED | ROLLED_BACK
+    rejection_reasons: Mapped[List[str]] = mapped_column(JSON, default=list, nullable=False)
+    evaluated_by: Mapped[str] = mapped_column(String(128), nullable=False)
+    promoted_by: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    promoted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    rollback_from_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class AutonomousWorkflowRecord(Base):
+    __tablename__ = "autonomous_workflows"
+
+    workflow_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[str] = mapped_column(String(128), default="default", nullable=False)
+    correlation_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    incident_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("security_incidents.incident_id", ondelete="SET NULL"), nullable=True
+    )
+    investigation_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("investigation_records.investigation_id", ondelete="SET NULL"), nullable=True
+    )
+    autonomy_level: Mapped[str] = mapped_column(String(32), default="RECOMMEND", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="CREATED", nullable=False)
+    steps_completed: Mapped[List[str]] = mapped_column(JSON, default=list, nullable=False)
+    partial_results: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    error_detail: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    approval_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    execution_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(128), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class AutonomyPolicyRecord(Base):
+    __tablename__ = "autonomy_policies"
+
+    policy_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    max_autonomy_level: Mapped[str] = mapped_column(String(32), default="REQUEST_APPROVAL", nullable=False)
+    require_human_approval_for_execution: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    updated_by: Mapped[str] = mapped_column(String(128), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+# ============================================================================
 # PERFORMANCE INDEXES
 # ============================================================================
 
@@ -801,3 +920,13 @@ Index("idx_investigation_scope_status", InvestigationRecord.scope_id, Investigat
 Index("idx_org_member_lookup", OrganizationMembership.org_id, OrganizationMembership.user_id)
 Index("idx_enterprise_audit_tenant_time", EnterpriseAuditEvent.tenant_id, EnterpriseAuditEvent.recorded_at)
 Index("idx_retention_tenant_type", RetentionPolicy.tenant_id, RetentionPolicy.resource_type)
+Index("idx_forecast_tenant_time", AttackForecastRecord.tenant_id, AttackForecastRecord.created_at)
+Index("idx_strategy_eval_tenant_time", StrategyEvaluationRecord.tenant_id, StrategyEvaluationRecord.created_at)
+Index("idx_policy_eval_tenant_status", PolicyEvaluationRecord.tenant_id, PolicyEvaluationRecord.status)
+Index(
+    "idx_workflow_tenant_idem",
+    AutonomousWorkflowRecord.tenant_id,
+    AutonomousWorkflowRecord.idempotency_key,
+    unique=True,
+)
+Index("idx_workflow_tenant_status", AutonomousWorkflowRecord.tenant_id, AutonomousWorkflowRecord.status)

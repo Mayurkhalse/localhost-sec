@@ -54,6 +54,7 @@ from backend.app.api.routes_enterprise import router as router_enterprise
 from backend.app.api.routes_hunting import router_attack_graph, router_hunting, router_investigations
 from backend.app.api.routes_intelligence import router as router_intelligence
 from backend.app.api.routes_platform import router as router_platform
+from backend.app.api.routes_autonomous import router as router_autonomous
 from backend.app.api.websocket_handler import ws_manager
 from backend.app.auth.security import AuthenticatedUser, require_permission
 from backend.db.postgres import get_db
@@ -198,6 +199,7 @@ app.include_router(router_hunting)
 app.include_router(router_attack_graph)
 app.include_router(router_investigations)
 app.include_router(router_enterprise)
+app.include_router(router_autonomous)
 
 
 frontend_dist_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "dist"))

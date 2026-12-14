@@ -121,6 +121,19 @@ def _migration_006_sprint_08_enterprise_governance(engine: Engine) -> None:
         )
 
 
+def _migration_007_sprint_11_autonomous_defense(engine: Engine) -> None:
+    """Adds Sprint 11 autonomous defense intelligence indexes safely."""
+    with engine.begin() as conn:
+        for ddl in (
+            "CREATE INDEX IF NOT EXISTS idx_forecast_tenant_time ON attack_forecasts (tenant_id, created_at)",
+            "CREATE INDEX IF NOT EXISTS idx_strategy_eval_tenant_time ON strategy_evaluations (tenant_id, created_at)",
+            "CREATE INDEX IF NOT EXISTS idx_policy_eval_tenant_status ON policy_evaluations (tenant_id, status)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_workflow_tenant_idem ON autonomous_workflows (tenant_id, idempotency_key)",
+            "CREATE INDEX IF NOT EXISTS idx_workflow_tenant_status ON autonomous_workflows (tenant_id, status)",
+        ):
+            conn.execute(text(ddl))
+
+
 MIGRATIONS: List[Tuple[str, str, Callable[[Engine], None]]] = [
     (
         "001_nullable_evaluation_metrics",
@@ -151,6 +164,11 @@ MIGRATIONS: List[Tuple[str, str, Callable[[Engine], None]]] = [
         "006_sprint_08_enterprise_governance",
         "Add Sprint 08 multi-tenant organization, durable audit, and retention indexes",
         _migration_006_sprint_08_enterprise_governance,
+    ),
+    (
+        "007_sprint_11_autonomous_defense",
+        "Add Sprint 11 autonomous forecasting, strategy, policy, and workflow indexes",
+        _migration_007_sprint_11_autonomous_defense,
     ),
 ]
 

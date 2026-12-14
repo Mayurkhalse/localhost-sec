@@ -6,7 +6,7 @@
 
 ## Implemented Capabilities
 
-- **Production Config & Fail-Closed Startup ([postgres.py](../../backend/db/postgres.py), [main.py](../../backend/app/main.py), [.env.production.example](../../.env.production.example)):** Enforced `validate_database_configuration()` (`BASTIONX_STRICT_POSTGRES=true` forbids SQLite fallback and fails startup on DB error) alongside `validate_auth_configuration()`.
+- **Production Config & Fail-Closed Startup ([postgres.py](../../backend/db/postgres.py), [main.py](../../backend/app/main.py), `.env.production.example`):** Enforced `validate_database_configuration()` (`BASTIONX_STRICT_POSTGRES=true` forbids SQLite fallback and fails startup on DB error) alongside `validate_auth_configuration()`.
 - **TLS & Edge Hardening ([deploy/nginx.conf](../../deploy/nginx.conf), [deploy/nginx.tls.conf](../../deploy/nginx.tls.conf)):** Added security response headers (`nosniff`, `DENY`, `Referrer-Policy`) and a TLS 1.2/1.3 + `wss://` + HSTS + HTTP->HTTPS redirect configuration.
 - **PostgreSQL Backup & Restore ([backup_restore.py](../../backend/app/ops/backup_restore.py), [scripts/backup_restore.py](../../scripts/backup_restore.py)):** Gzip-compressed, SHA-256 & optional HMAC-SHA256 verified logical backup/restore with retention pruning.
 

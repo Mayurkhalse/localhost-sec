@@ -1,4 +1,14 @@
+import { execFileSync } from 'child_process';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { test, expect } from '@playwright/test';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const repoRoot = path.resolve(__dirname, '../..');
+const pythonBin = process.env.CI
+  ? 'python'
+  : path.resolve(repoRoot, process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python');
 
 test.describe('Sprint 09.1 Enterprise Workspace & Organization Switching E2E', () => {
   test('user switches authorized organizations, refreshes tenant data, opens Workspace Settings, and sees RBAC restrictions', async ({
@@ -8,12 +18,23 @@ test.describe('Sprint 09.1 Enterprise Workspace & Organization Switching E2E', (
     const suffix = Date.now().toString(36).slice(-6);
     const orgA = `e2e-ws-a-${suffix}`;
     const orgB = `e2e-ws-b-${suffix}`;
+    const adminUser = `e2e_ws_adm_${suffix}`;
     const multiUser = `e2e_ws_usr_${suffix}`;
     const pass = 'WorkspacePass!2026';
 
+    // Seed an isolated ADMIN user in the active database (works in fresh CI & local DB)
+    execFileSync(
+      pythonBin,
+      [
+        '-c',
+        `from backend.db.postgres import SessionLocal; from backend.app.auth.security import ensure_user_with_role; db = SessionLocal(); ensure_user_with_role(db, '${adminUser}', '${adminUser}@bastionx.local', '${pass}', 'ADMIN'); db.close()`,
+      ],
+      { cwd: repoRoot }
+    );
+
     // Login as seeded ADMIN to provision independent test organizations
     const admLogin = await request.post('/api/v1/auth/login', {
-      data: { username: 'audit_admin', password: 'AuditPass!2026' },
+      data: { username: adminUser, password: pass },
     });
     expect(admLogin.ok()).toBeTruthy();
     const admToken = (await admLogin.json()).access_token as string;

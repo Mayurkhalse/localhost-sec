@@ -4,12 +4,12 @@
 - **Primary Testing Surface:** Live Chromium browser via Playwright against the running FastAPI + React/TypeScript application (`http://127.0.0.1:8010/` backed by live PostgreSQL 16 on `5433`, Redis 7 on `6380`, Neo4j 5 on `7688`, and Docker).
 - **Total Top-Level Pages / Navigation Views Discovered:** `8` (`Overview`, `Simulations`, `Policy stack`, `Cyber-range`, `Benchmarks`, `AI reasoning`, `Investigations`, `Terminal / CLI`) + `1` Instance Detail Modal + `1` External `/docs` Swagger link.
 - **Total Interactive Features Audited:** `34` distinct features across Domain A, Domain B, Domain C, AEGIS, Threat Intelligence, Threat Hunting, Attack Graphs, Behavioral Detection, Predictive Intelligence, Investigations, DDPS/Human Approval, Enterprise Governance, Terminal/CLI, and Platform Observability.
-- **Feature Status Breakdown:**
-  - `PASS`: `25`
-  - `PARTIAL`: `6`
-  - `MOCKED`: `1` (Overview initial pre-simulation fallback baseline numbers in `App.tsx` state before an experiment report exists)
-  - `NOT CONNECTED`: `2` (Sidebar `WORKSPACE` `localhost` selector dropdown and `Workspace settings` footer item have no click handler)
-  - `FAIL`: `0` (on current `main` codebase; note an older stale process on `:8000` returned `404` on `/api/v1/enterprise/*`)
+- **Feature Status Breakdown (Post-Sprint 09.2 Reconciled with Matrix):**
+  - `PASS`: `33`
+  - `PARTIAL`: `1` (`Request AI Reasoning` remains intentionally bound to persisted AEGIS incidents rather than freeform text input)
+  - `MOCKED`: `0` (eliminated in Sprint 09.2)
+  - `NOT CONNECTED`: `0` (implemented in Sprint 09.1)
+  - `FAIL`: `0`
   - `BLOCKED`: `0`
 - **Highest-Priority Defects Found:**
   - **P2 — Unauthenticated Initial Load `401`/`404` Console Noise:** `Overview` calls `GET /api/v1/platform/overview` (`401` when logged out) and `GET /api/v1/experiments/exp-live/report` (`404` before any simulation run), producing browser console errors on first visit.

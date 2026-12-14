@@ -23,6 +23,7 @@ from sqlalchemy import (
     ForeignKey,
     JSON,
     Index,
+    UniqueConstraint,
     Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -905,6 +906,76 @@ class AutonomyPolicyRecord(Base):
 
 
 # ============================================================================
+# SPRINT 12 — ENTERPRISE SCALE & DISTRIBUTED ARCHITECTURE MODELS
+# ============================================================================
+
+
+class BackgroundJobRecord(Base):
+    __tablename__ = "distributed_jobs"
+    __table_args__ = (UniqueConstraint("tenant_id", "idempotency_key", name="uq_dist_job_tenant_idem"),)
+
+    job_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[str] = mapped_column(String(128), default="default", nullable=False)
+    job_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    correlation_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    actor_username: Mapped[str] = mapped_column(String(128), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="PENDING", nullable=False)
+    payload: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    result: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    error_detail: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+    lease_owner: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    lease_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    fencing_token: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class TransactionalOutboxRecord(Base):
+    __tablename__ = "transactional_outbox"
+
+    event_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[str] = mapped_column(String(128), default="default", nullable=False)
+    event_type: Mapped[str] = mapped_column(String(128), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    resource_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    correlation_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    schema_version: Mapped[str] = mapped_column(String(16), default="1.0", nullable=False)
+    payload: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="PENDING", nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+    dispatched_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class IdempotencyRecord(Base):
+    __tablename__ = "idempotency_records"
+    __table_args__ = (UniqueConstraint("tenant_id", "scope", "idempotency_key", name="uq_idem_tenant_scope_key"),)
+
+    record_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[str] = mapped_column(String(128), default="default", nullable=False)
+    scope: Mapped[str] = mapped_column(String(64), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    resource_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    response_snapshot: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class DistributedLockRecord(Base):
+    __tablename__ = "distributed_locks"
+
+    lock_name: Mapped[str] = mapped_column(String(128), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    fencing_token: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    lease_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+# ============================================================================
 # PERFORMANCE INDEXES
 # ============================================================================
 
@@ -923,6 +994,10 @@ Index("idx_retention_tenant_type", RetentionPolicy.tenant_id, RetentionPolicy.re
 Index("idx_forecast_tenant_time", AttackForecastRecord.tenant_id, AttackForecastRecord.created_at)
 Index("idx_strategy_eval_tenant_time", StrategyEvaluationRecord.tenant_id, StrategyEvaluationRecord.created_at)
 Index("idx_policy_eval_tenant_status", PolicyEvaluationRecord.tenant_id, PolicyEvaluationRecord.status)
+Index("idx_dist_jobs_status_next", BackgroundJobRecord.status, BackgroundJobRecord.next_run_at)
+Index("idx_dist_jobs_tenant_created", BackgroundJobRecord.tenant_id, BackgroundJobRecord.created_at)
+Index("idx_outbox_status_next", TransactionalOutboxRecord.status, TransactionalOutboxRecord.next_attempt_at)
+Index("idx_outbox_tenant_time", TransactionalOutboxRecord.tenant_id, TransactionalOutboxRecord.created_at)
 Index(
     "idx_workflow_tenant_idem",
     AutonomousWorkflowRecord.tenant_id,

@@ -4,8 +4,9 @@ Handles connection pooling, engine management, session factory, and table initia
 """
 
 import os
+import time as _time
 from dotenv import load_dotenv
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import declarative_base, sessionmaker
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import StaticPool
@@ -17,6 +18,12 @@ POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD", "postgrespassword")
 POSTGRES_HOST = os.getenv("POSTGRES_HOST", "localhost")
 POSTGRES_PORT = os.getenv("POSTGRES_PORT", "5433")
 POSTGRES_DB = os.getenv("POSTGRES_DB", "localhost_db")
+POSTGRES_POOL_SIZE = max(2, int(os.getenv("POSTGRES_POOL_SIZE", "10")))
+POSTGRES_MAX_OVERFLOW = max(0, int(os.getenv("POSTGRES_MAX_OVERFLOW", "10")))
+POSTGRES_POOL_TIMEOUT = max(1, int(os.getenv("POSTGRES_POOL_TIMEOUT", "15")))
+POSTGRES_POOL_RECYCLE = max(60, int(os.getenv("POSTGRES_POOL_RECYCLE", "1800")))
+POSTGRES_STATEMENT_TIMEOUT_MS = max(500, int(os.getenv("POSTGRES_STATEMENT_TIMEOUT_MS", "10000")))
+SLOW_QUERY_THRESHOLD_MS = float(os.getenv("SLOW_QUERY_THRESHOLD_MS", "250.0"))
 
 DEFAULT_DATABASE_URL = (
     f"postgresql+psycopg2://{POSTGRES_USER}:{POSTGRES_PASSWORD}@{POSTGRES_HOST}:{POSTGRES_PORT}/{POSTGRES_DB}"
@@ -32,16 +39,40 @@ try:
     else:
         engine = create_engine(
             DATABASE_URL,
-            pool_size=10,
-            max_overflow=20,
+            pool_size=POSTGRES_POOL_SIZE,
+            max_overflow=POSTGRES_MAX_OVERFLOW,
+            pool_timeout=POSTGRES_POOL_TIMEOUT,
             pool_pre_ping=True,
-            pool_recycle=1800,
-            connect_args={"connect_timeout": 2},
+            pool_recycle=POSTGRES_POOL_RECYCLE,
+            connect_args={
+                "connect_timeout": 2,
+                "options": f"-c statement_timeout={POSTGRES_STATEMENT_TIMEOUT_MS}",
+            },
         )
 except Exception:
     engine = create_engine(
         "sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool, echo=False
     )
+
+_query_stats = {"total_queries": 0, "slow_queries": 0, "max_query_ms": 0.0}
+
+
+@event.listens_for(engine, "before_cursor_execute")
+def _before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+    conn.info.setdefault("_query_start", []).append(_time.perf_counter())
+
+
+@event.listens_for(engine, "after_cursor_execute")
+def _after_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+    starts = conn.info.get("_query_start")
+    if starts:
+        elapsed_ms = (_time.perf_counter() - starts.pop(-1)) * 1000.0
+        _query_stats["total_queries"] += 1
+        if elapsed_ms >= SLOW_QUERY_THRESHOLD_MS:
+            _query_stats["slow_queries"] += 1
+        if elapsed_ms > _query_stats["max_query_ms"]:
+            _query_stats["max_query_ms"] = round(elapsed_ms, 2)
+
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
@@ -54,9 +85,15 @@ _FallbackSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=_fa
 
 
 def get_pool_stats() -> dict:
-    """Returns current SQLAlchemy connection pool diagnostics."""
+    """Returns current SQLAlchemy connection pool & query latency diagnostics."""
     pool = engine.pool
-    stats = {"dialect": engine.dialect.name}
+    stats: dict = {
+        "dialect": engine.dialect.name,
+        "configured_pool_size": POSTGRES_POOL_SIZE,
+        "configured_max_overflow": POSTGRES_MAX_OVERFLOW,
+        "statement_timeout_ms": POSTGRES_STATEMENT_TIMEOUT_MS,
+        "query_stats": dict(_query_stats),
+    }
     for attr in ("size", "checkedout", "overflow", "checkedin"):
         fn = getattr(pool, attr, None)
         if callable(fn):

@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from backend.db.models import EnterpriseAuditEvent
+from backend.db.models import EnterpriseAuditEvent, TransactionalOutboxRecord
 
 _SENSITIVE_KEYS = {"password", "token", "secret", "api_key", "authorization", "x-goog-api-key"}
 
@@ -69,8 +69,28 @@ class EnterpriseAuditService:
             source=source.strip()[:64],
             recorded_at=datetime.now(timezone.utc),
         )
+        outbox_row = TransactionalOutboxRecord(
+            event_id=uuid.uuid4(),
+            tenant_id=row.tenant_id,
+            event_type=f"audit.{row.action.lower()}",
+            resource_type=row.resource_type,
+            resource_id=row.resource_id,
+            correlation_id=(correlation_id or str(ev_id))[:128],
+            schema_version="1.0",
+            payload={
+                "audit_event_id": str(ev_id),
+                "actor_username": row.actor_username,
+                "action": row.action,
+                "outcome": row.outcome,
+            },
+            status="PENDING",
+            attempts=0,
+            next_attempt_at=row.recorded_at,
+            created_at=row.recorded_at,
+        )
         with self._lock:
             db.add(row)
+            db.add(outbox_row)
             if commit:
                 db.commit()
             else:

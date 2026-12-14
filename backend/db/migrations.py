@@ -134,6 +134,12 @@ def _migration_007_sprint_11_autonomous_defense(engine: Engine) -> None:
             conn.execute(text(ddl))
 
 
+def _migration_008_sprint_12_distributed(target_engine: Engine) -> None:
+    from backend.db.postgres import Base
+
+    Base.metadata.create_all(bind=target_engine)
+
+
 MIGRATIONS: List[Tuple[str, str, Callable[[Engine], None]]] = [
     (
         "001_nullable_evaluation_metrics",
@@ -169,6 +175,11 @@ MIGRATIONS: List[Tuple[str, str, Callable[[Engine], None]]] = [
         "007_sprint_11_autonomous_defense",
         "Add Sprint 11 autonomous forecasting, strategy, policy, and workflow indexes",
         _migration_007_sprint_11_autonomous_defense,
+    ),
+    (
+        "008_sprint_12_distributed",
+        "Add Sprint 12 distributed jobs, transactional outbox, idempotency, and lock indexes",
+        _migration_008_sprint_12_distributed,
     ),
 ]
 

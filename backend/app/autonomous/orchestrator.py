@@ -296,7 +296,10 @@ class AutonomousInvestigationOrchestrator:
         self, db: Session, tenant_id: str, workflow_id: str, actor_username: str
     ) -> Dict[str, Any]:
         scope = (tenant_id or "default").strip()
-        wf = db.query(AutonomousWorkflowRecord).filter_by(workflow_id=uuid.UUID(workflow_id)).first()
+        q = db.query(AutonomousWorkflowRecord).filter_by(workflow_id=uuid.UUID(workflow_id))
+        if db.bind and db.bind.dialect.name == "postgresql":
+            q = q.with_for_update()
+        wf = q.first()
         if not wf:
             raise KeyError(f"Workflow {workflow_id} not found")
         if scope != "default" and wf.tenant_id != scope:

@@ -96,6 +96,12 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         await broker.shutdown_async()
+        try:
+            from backend.db.postgres import engine
+
+            engine.dispose()
+        except Exception:
+            pass
 
 
 app = FastAPI(
@@ -108,20 +114,53 @@ app = FastAPI(
 
 # CORS configuration for frontend
 
+_raw_cors = os.getenv("BASTIONX_CORS_ORIGINS", "*").strip()
+_cors_origins = [o.strip() for o in _raw_cors.split(",") if o.strip()] if _raw_cors != "*" else ["*"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
+import collections
+import json as _json
+import logging as _logging
+import time as _time
+
+_obs_logger = _logging.getLogger("bastionx.observability")
+_latencies_ms: collections.deque = collections.deque(maxlen=2000)
+_obs_counts = {"requests_total": 0, "errors_4xx": 0, "errors_5xx": 0}
+
+
 @app.middleware("http")
 async def correlation_id_middleware(request: Request, call_next):
     corr_id = request.headers.get("X-Correlation-ID") or str(uuid.uuid4())
     request.state.correlation_id = corr_id
+    t0 = _time.perf_counter()
     response = await call_next(request)
+    dt_ms = round((_time.perf_counter() - t0) * 1000.0, 2)
+    _obs_counts["requests_total"] += 1
+    if 400 <= response.status_code < 500:
+        _obs_counts["errors_4xx"] += 1
+    elif response.status_code >= 500:
+        _obs_counts["errors_5xx"] += 1
+    _latencies_ms.append(dt_ms)
+    _obs_logger.info(
+        _json.dumps(
+            {
+                "event": "http_request",
+                "correlation_id": corr_id,
+                "method": request.method,
+                "path": request.url.path,
+                "status": response.status_code,
+                "latency_ms": dt_ms,
+            }
+        )
+    )
     response.headers["X-Correlation-ID"] = corr_id
     return response
 
@@ -229,6 +268,8 @@ def health_detailed(
 ):
     from backend.app.ai_security.service import ai_security_service
     from backend.app.cyber_range.orchestrator import cyber_range_orchestrator
+    from backend.app.threat_hunting.attack_graph import attack_graph_service
+    from backend.db.postgres import get_pool_stats
 
     db_ok = False
     try:
@@ -237,13 +278,28 @@ def health_detailed(
     except Exception:
         db_ok = False
 
+    neo4j_ok = False
+    try:
+        drv = attack_graph_service._get_sync_neo4j_driver()
+        if drv is not None:
+            neo4j_ok = True
+            if hasattr(drv, "close"):
+                drv.close()
+    except Exception:
+        neo4j_ok = False
+
     ai_h = ai_security_service.provider.health_check()
     return {
         "status": "ok" if db_ok else "degraded",
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "database": {"connected": db_ok},
+        "database": {"connected": db_ok, "pool": get_pool_stats()},
         "redis": broker.get_status(),
+        "neo4j": {"connected": neo4j_ok, "fallback_ready": True},
         "docker": {"available": cyber_range_orchestrator.is_docker_available()},
+        "workers": {
+            "trainer": trainer_service.get_status(),
+            "docker_workers": docker_manager.check_worker_health(),
+        },
         "ai_provider": {
             "provider": ai_h.provider,
             "model": ai_h.model,
@@ -252,6 +308,28 @@ def health_detailed(
             "credentials_configured": ai_h.credentials_configured,
         },
         "websocket": {"active_connections": len(ws_manager.active_connections)},
+    }
+
+
+@app.get("/api/v1/observability/metrics")
+def get_observability_metrics(
+    _: AuthenticatedUser = Depends(require_permission("incidents:view")),
+):
+    from backend.db.postgres import get_pool_stats
+
+    lats = sorted(_latencies_ms)
+    n = len(lats)
+    p50 = lats[int(n * 0.50)] if n else 0.0
+    p95 = lats[min(n - 1, int(n * 0.95))] if n else 0.0
+    p99 = lats[min(n - 1, int(n * 0.99))] if n else 0.0
+    return {
+        "requests_total": _obs_counts["requests_total"],
+        "errors_4xx": _obs_counts["errors_4xx"],
+        "errors_5xx": _obs_counts["errors_5xx"],
+        "latency_ms": {"p50": p50, "p95": p95, "p99": p99, "sample_size": n},
+        "database_pool": get_pool_stats(),
+        "websocket_connections": len(ws_manager.active_connections),
+        "trainer": trainer_service.get_status(),
     }
 
 

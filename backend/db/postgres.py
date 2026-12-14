@@ -27,10 +27,7 @@ DATABASE_URL = os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
 try:
     if "sqlite" in DATABASE_URL:
         engine = create_engine(
-            DATABASE_URL,
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-            echo=False
+            DATABASE_URL, connect_args={"check_same_thread": False}, poolclass=StaticPool, echo=False
         )
     else:
         engine = create_engine(
@@ -38,14 +35,12 @@ try:
             pool_size=10,
             max_overflow=20,
             pool_pre_ping=True,
-            connect_args={"connect_timeout": 2}
+            pool_recycle=1800,
+            connect_args={"connect_timeout": 2},
         )
 except Exception:
     engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-        echo=False
+        "sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool, echo=False
     )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -53,23 +48,37 @@ Base = declarative_base()
 
 # Local memory fallback engine when postgres is offline during tests/boot
 _fallback_engine = create_engine(
-    "sqlite:///:memory:",
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
-    echo=False
+    "sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool, echo=False
 )
 _FallbackSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=_fallback_engine)
 
 
+def get_pool_stats() -> dict:
+    """Returns current SQLAlchemy connection pool diagnostics."""
+    pool = engine.pool
+    stats = {"dialect": engine.dialect.name}
+    for attr in ("size", "checkedout", "overflow", "checkedin"):
+        fn = getattr(pool, attr, None)
+        if callable(fn):
+            try:
+                stats[attr] = fn()
+            except Exception:
+                pass
+    return stats
+
+
 def get_db():
-    """FastAPI dependency yielding database session with resilient fallback."""
+    """FastAPI dependency yielding database session with resilient fallback unless strict mode is enabled."""
+    strict_pg = os.getenv("BASTIONX_STRICT_POSTGRES", "false").strip().lower() in ("1", "true", "yes")
     db = None
     try:
         db = SessionLocal()
         db.connection()
-    except (OperationalError, Exception):
+    except (OperationalError, Exception) as exc:
         if db is not None:
             db.close()
+        if strict_pg:
+            raise exc
         Base.metadata.create_all(bind=_fallback_engine)
         db = _FallbackSessionLocal()
 

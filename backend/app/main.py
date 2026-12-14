@@ -146,6 +146,42 @@ async def correlation_id_middleware(request: Request, call_next):
     request.state.correlation_id = corr_id
     inst_id = get_instance_id()
 
+    max_body = int(os.getenv("BASTIONX_MAX_BODY_BYTES", "2097152"))
+    content_len = request.headers.get("content-length")
+    if content_len:
+        try:
+            if int(content_len) > max_body:
+                return JSONResponse(
+                    status_code=413,
+                    content={"detail": "Request payload too large"},
+                    headers={"X-Correlation-ID": corr_id, "X-Instance-ID": inst_id},
+                )
+        except ValueError:
+            return JSONResponse(
+                status_code=400,
+                content={"detail": "Invalid Content-Length header"},
+                headers={"X-Correlation-ID": corr_id, "X-Instance-ID": inst_id},
+            )
+
+    if request.method == "POST" and request.url.path == "/api/v1/auth/login":
+        rl_subj = (request.client.host if request.client else "unknown").replace(":", "_")
+        login_limit = int(os.getenv("BASTIONX_LOGIN_RATE_LIMIT", "120"))
+        allowed, remaining, reset_s = redis_coordinator.check_rate_limit(
+            tenant_id="global", subject=f"login_ip:{rl_subj}", limit=login_limit, window_seconds=60
+        )
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Too many login attempts; rate limit exceeded"},
+                headers={
+                    "X-Correlation-ID": corr_id,
+                    "X-Instance-ID": inst_id,
+                    "X-RateLimit-Limit": str(login_limit),
+                    "X-RateLimit-Remaining": str(remaining),
+                    "Retry-After": str(reset_s),
+                },
+            )
+
     if request.method == "POST" and (
         request.url.path.startswith("/api/v1/ai/") or request.url.path == "/api/v1/autonomous/explain"
     ):

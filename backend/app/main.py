@@ -75,10 +75,10 @@ async def lifespan(app: FastAPI):
     """Initialises persistent schema, validates auth config, and seeds environments & MITRE techniques."""
 
     from backend.app.auth.security import validate_auth_configuration
+    from backend.db.postgres import get_db, is_strict_postgres, validate_database_configuration
 
     validate_auth_configuration()
-
-    from backend.db.postgres import get_db
+    validate_database_configuration()
 
     try:
         init_db()
@@ -91,6 +91,8 @@ async def lifespan(app: FastAPI):
             db_gen.close()
 
     except Exception as e:
+        if is_strict_postgres():
+            raise
         print(f"[Warning] Database initialization or seeding deferred: {e}")
 
     await broker.initialize_async()

@@ -125,14 +125,29 @@ def get_db():
         db.close()
 
 
+def is_strict_postgres() -> bool:
+    env = (os.getenv("BASTIONX_ENV") or os.getenv("ENVIRONMENT") or "development").strip().lower()
+    strict_flag = os.getenv("BASTIONX_STRICT_POSTGRES", "false").strip().lower() in ("1", "true", "yes")
+    return strict_flag or env in ("production", "prod")
+
+
+def validate_database_configuration() -> None:
+    """Fails closed in production/strict mode if DATABASE_URL is not PostgreSQL."""
+    if is_strict_postgres() and "sqlite" in (os.getenv("DATABASE_URL", DATABASE_URL) or "").lower():
+        raise RuntimeError("SQLite fallback is forbidden in production/strict PostgreSQL mode")
+
+
 def init_db(target_engine=None):
     """Initialises all declared tables and runs versioned migrations on target engine."""
     from backend.db.migrations import run_migrations
 
+    validate_database_configuration()
     e = target_engine or engine
     try:
         Base.metadata.create_all(bind=e)
         run_migrations(e)
     except Exception as exc:
+        if is_strict_postgres() and target_engine is None:
+            raise RuntimeError(f"Strict PostgreSQL initialization failed: {exc}") from exc
         print(f"[Warning] Failed to initialize tables on {e.url}: {exc}")
         Base.metadata.create_all(bind=_fallback_engine)

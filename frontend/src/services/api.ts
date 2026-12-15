@@ -271,6 +271,31 @@ export async function loginUser(username: string, password: string) {
   return data;
 }
 
+export async function registerUser(
+  username: string,
+  email: string,
+  password: string,
+  role: string = 'VIEWER',
+  bootstrapSecret?: string
+) {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (bootstrapSecret && bootstrapSecret.trim()) {
+    headers['X-Bootstrap-Secret'] = bootstrapSecret.trim();
+  }
+  const res = await fetch(`${API_BASE}/auth/register`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ username, email, password, role }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Registration failed' }));
+    throw new Error(err.detail || 'Registration failed');
+  }
+  const data = await res.json();
+  setAuthToken(data.access_token);
+  return data;
+}
+
 export async function fetchCurrentUser() {
   const res = await fetch(`${API_BASE}/auth/me`, { headers: authHeaders() });
   if (!res.ok) return null;

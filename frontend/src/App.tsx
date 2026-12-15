@@ -16,6 +16,7 @@ import { CyberRangeView } from './components/CyberRangeView';
 import { AiReasoningView } from './components/AiReasoningView';
 import { InvestigationWorkbench } from './components/InvestigationWorkbench';
 import { TerminalCLI } from './components/TerminalCLI';
+import { AuthView } from './components/AuthView';
 import { WorkspaceSettingsModal, WorkspaceOrg, WorkspaceUser } from './components/WorkspaceSettingsModal';
 
 import { 
@@ -616,6 +617,14 @@ export const App: React.FC = () => {
 
             {currentTab === 'investigations' && (
               <InvestigationWorkbench key={`inv-${tenantEpoch}`} />
+            )}
+
+            {currentTab === 'auth' && (
+              <AuthView
+                user={workspaceUser}
+                onLogout={handleLogout}
+                onAuthSuccess={() => setCurrentTab('overview')}
+              />
             )}
 
             {currentTab === 'terminal' && (

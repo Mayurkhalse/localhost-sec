@@ -17,6 +17,7 @@ import {
   AlertCircle,
   Loader2,
   LogOut,
+  KeyRound,
 } from 'lucide-react';
 import type { WorkspaceOrg, WorkspaceUser } from './WorkspaceSettingsModal';
 
@@ -58,6 +59,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'ai-reasoning', label: 'AI reasoning', icon: Sparkles },
     { id: 'investigations', label: 'Investigations', icon: Crosshair },
     { id: 'terminal', label: 'Terminal / CLI', icon: Terminal },
+    { id: 'auth', label: user ? 'Account' : 'Login / Register', icon: KeyRound },
   ];
 
   useEffect(() => {
@@ -176,9 +178,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
               className="absolute left-5 right-5 mt-1 z-30 bg-white border border-slate-200 rounded-lg shadow-lg py-1 max-h-64 overflow-y-auto"
             >
               {!user ? (
-                <div className="px-3 py-2 text-[11px] text-slate-500">
-                  Sign in via Cyber-range, AI reasoning, or Investigations to load workspaces.
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDropdownOpen(false);
+                    onTabChange('auth');
+                  }}
+                  className="w-full text-left px-3 py-2 text-[11px] text-[#dc2626] font-semibold hover:bg-red-50/70"
+                >
+                  Login or register to load workspaces →
+                </button>
               ) : workspaceLoading ? (
                 <div className="px-3 py-2 text-[11px] text-slate-500 flex items-center gap-1.5">
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />

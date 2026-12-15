@@ -107,13 +107,19 @@ def create_backup(
 
     meta_file.write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
-    # Enforce retention policy
-    backups = sorted(out_dir.glob("bastionx-backup-*.json.gz"))
+    # Enforce retention policy (oldest mtime first; never delete the newly created backup)
+    backups = sorted(out_dir.glob("bastionx-backup-*.json.gz"), key=lambda p: (p.stat().st_mtime_ns, p.name))
     if retention_keep > 0 and len(backups) > retention_keep:
-        for old in backups[: len(backups) - retention_keep]:
+        remaining = len(backups)
+        for old in backups:
+            if remaining <= retention_keep:
+                break
+            if old == backup_file:
+                continue
             old.unlink(missing_ok=True)
             old_meta = out_dir / old.name.replace(".json.gz", ".meta.json")
             old_meta.unlink(missing_ok=True)
+            remaining -= 1
 
     return {"backup_path": str(backup_file), "meta_path": str(meta_file), **meta}
 

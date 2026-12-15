@@ -5,6 +5,7 @@ import {
   approveDefenseAction,
   fetchAegisDetections,
   fetchAegisIncidents,
+  fetchCurrentPolicy,
   fetchCurrentUser,
   fetchMitreCoverage,
   fetchPendingApprovals,
@@ -19,18 +20,18 @@ interface PolicyStackViewProps {
   enforcedPolicy?: EnforcedPolicy;
 }
 
-export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
-  enforcedPolicy = {
-    edge_rate_limit_level: 2,
-    connection_limit_level: 2,
-    app_quota_level: 1,
-    auth_throttle_level: 2,
-    app_concurrency_level: 1,
-    segmentation_mode: 2,
-    egress_limit_level: 1,
-    workload_priority_level: 2,
-  }
-}) => {
+export const PolicyStackView: React.FC<PolicyStackViewProps> = ({ enforcedPolicy }) => {
+  const [livePolicy, setLivePolicy] = useState<EnforcedPolicy>({
+    edge_rate_limit_level: 0,
+    connection_limit_level: 0,
+    app_quota_level: 0,
+    auth_throttle_level: 0,
+    app_concurrency_level: 0,
+    segmentation_mode: 0,
+    egress_limit_level: 0,
+    workload_priority_level: 0,
+  });
+  const activePolicy = enforcedPolicy ?? livePolicy;
   const [user, setUser] = useState<{ username: string; permissions: string[] } | null>(null);
   const [detections, setDetections] = useState<Array<{ detection_id: string; technique_id: string; detector_id: string; confidence: number }>>([]);
   const [incidents, setIncidents] = useState<Array<{ incident_id: string; technique_id: string; severity: string; status: string; summary: string; risk_score?: number; priority_tier?: string }>>([]);
@@ -179,6 +180,11 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
       setUser(u);
       if (u) refreshAegisState();
     });
+    fetchCurrentPolicy()
+      .then((res) => {
+        if (res?.policy) setLivePolicy(res.policy);
+      })
+      .catch(() => {});
   }, []);
 
   async function handleDecision(approvalId: string, approve: boolean) {
@@ -196,14 +202,14 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
     }
   }
   const controls = [
-    { key: 'edge_rate_limit_level', name: 'Edge Rate Limit', desc: 'Ingress packet token-bucket refill rate', value: enforcedPolicy.edge_rate_limit_level },
-    { key: 'connection_limit_level', name: 'Connection Ceiling', desc: 'Max concurrent TCP sessions per source IP', value: enforcedPolicy.connection_limit_level },
-    { key: 'app_quota_level', name: 'App WAF Quota', desc: 'L7 proof-of-work challenge and route rate limit', value: enforcedPolicy.app_quota_level },
-    { key: 'auth_throttle_level', name: 'Auth Throttling', desc: 'Authentication lockout and bcrypt compute limit', value: enforcedPolicy.auth_throttle_level },
-    { key: 'app_concurrency_level', name: 'Worker Pool Concurrency', desc: 'Concurrency ceiling on microservice thread pool', value: enforcedPolicy.app_concurrency_level },
-    { key: 'segmentation_mode', name: 'East-West Microsegmentation', desc: '0=Default, 1=Strict ACL, 2=Quarantine CI Runner', value: enforcedPolicy.segmentation_mode },
-    { key: 'egress_limit_level', name: 'Data Egress Limit', desc: 'Ceiling on sensitive database egress bandwidth', value: enforcedPolicy.egress_limit_level },
-    { key: 'workload_priority_level', name: 'SecOps Workload Priority', desc: 'CI/CD runner quota reservation for SecOps tasks', value: enforcedPolicy.workload_priority_level },
+    { key: 'edge_rate_limit_level', name: 'Edge Rate Limit', desc: 'Ingress packet token-bucket refill rate', value: activePolicy.edge_rate_limit_level },
+    { key: 'connection_limit_level', name: 'Connection Ceiling', desc: 'Max concurrent TCP sessions per source IP', value: activePolicy.connection_limit_level },
+    { key: 'app_quota_level', name: 'App WAF Quota', desc: 'L7 proof-of-work challenge and route rate limit', value: activePolicy.app_quota_level },
+    { key: 'auth_throttle_level', name: 'Auth Throttling', desc: 'Authentication lockout and bcrypt compute limit', value: activePolicy.auth_throttle_level },
+    { key: 'app_concurrency_level', name: 'Worker Pool Concurrency', desc: 'Concurrency ceiling on microservice thread pool', value: activePolicy.app_concurrency_level },
+    { key: 'segmentation_mode', name: 'East-West Microsegmentation', desc: '0=Default, 1=Strict ACL, 2=Quarantine CI Runner', value: activePolicy.segmentation_mode },
+    { key: 'egress_limit_level', name: 'Data Egress Limit', desc: 'Ceiling on sensitive database egress bandwidth', value: activePolicy.egress_limit_level },
+    { key: 'workload_priority_level', name: 'SecOps Workload Priority', desc: 'CI/CD runner quota reservation for SecOps tasks', value: activePolicy.workload_priority_level },
   ];
 
   const levelLabels = ['0: Baseline', '1: Moderate', '2: Strict'];

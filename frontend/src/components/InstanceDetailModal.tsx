@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { fetchInstanceTrace } from '../services/api';
 import { 
   X, 
   Shield, 
@@ -43,6 +44,36 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
   enforcedPolicy
 }) => {
   const [activeTab, setActiveTab] = useState<'protocols' | 'topology' | 'timeline' | 'invariants'>('protocols');
+  const [traceData, setTraceData] = useState<{
+    has_live_data: boolean;
+    simulation_state: string;
+    scenario_name?: string | null;
+    layers: Array<{ layer: string; protocol: string; level: string; status: string }>;
+    nodes: Array<{
+      id: string;
+      name: string;
+      layer: number;
+      status: string;
+      health_index: number;
+      cpu_load: number;
+      latency_ms: number;
+      is_isolated: boolean;
+      is_compromised: boolean;
+    }>;
+    timeline: Array<{
+      time_s: number;
+      technique_id: string;
+      target_service: string;
+      description: string;
+      severity: string;
+    }>;
+  } | null>(null);
+
+  useEffect(() => {
+    fetchInstanceTrace(instanceId)
+      .then((res) => setTraceData(res))
+      .catch(() => setTraceData(null));
+  }, [instanceId]);
 
   // Instance profile metadata
   const profiles: Record<string, {
@@ -94,156 +125,48 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
 
   const currentProfile = profiles[instanceId] || profiles.env_b_adaptive;
 
-  // Protocol Stack Modulation Breakdown
-  const protocolStack = [
-    {
-      layer: 'L1/L2 Edge Ingress',
-      protocol: 'TCP SYN Flood Filter & Token Bucket Rate Limiter',
-      baselineLevel: 'Level 0 (Unbounded 10,000 rps, no token throttling)',
-      currentLevel: instanceId === 'env_b_adaptive' 
-        ? 'Level 2 (Strict Token Bucket, 0.88 drop ratio on malicious SYN)' 
-        : (instanceId === 'env_c_hardened' ? 'Level 2 (Pre-clamped Strict)' : 'Level 0 (Disabled)'),
-      dynamicChange: instanceId === 'env_b_adaptive'
-        ? 'Triggered dynamically at T+15s by volumetric edge flood surge (T1499). DDPS throttled token refill rate, shielding downstream gateway from packet starvation.'
-        : (instanceId === 'env_a_baseline' ? 'NO ADAPTATION. Edge gateway CPU saturated to 100%, causing 55% legitimate packet drops.' : 'Static Level 2 pre-configured.'),
-      status: instanceId === 'env_a_baseline' ? 'DEGRADED' : 'ADAPTED'
-    },
-    {
-      layer: 'L3/L4 Network Transport',
-      protocol: 'TCP Session Pool Governor & iptables Conntrack',
-      baselineLevel: 'Level 0 (Unlimited concurrent TCP sessions per IP)',
-      currentLevel: instanceId === 'env_b_adaptive'
-        ? 'Level 2 (Strict connection limit per source CIDR)'
-        : (instanceId === 'env_c_hardened' ? 'Level 2 (Strict)' : 'Level 0 (Permissive)'),
-      dynamicChange: instanceId === 'env_b_adaptive'
-        ? 'Dynamically limits maximum open sockets per source IP, preventing kernel socket descriptor exhaustion during distributed attack waves.'
-        : (instanceId === 'env_a_baseline' ? 'NO ADAPTATION. Ephemeral socket exhaustion observed.' : 'Static limit enforced.'),
-      status: instanceId === 'env_a_baseline' ? 'DEGRADED' : 'ADAPTED'
-    },
-    {
-      layer: 'L4 Identity & Auth',
-      protocol: 'JWT Bearer Authentication & Bcrypt Compute Limiter',
-      baselineLevel: 'Level 0 (No lockout threshold, 100% compute load under flood)',
-      currentLevel: instanceId === 'env_b_adaptive'
-        ? 'Level 2 (Adaptive auth throttling & lockout circuit breaker)'
-        : (instanceId === 'env_c_hardened' ? 'Level 2 (Strict)' : 'Level 0 (Unthrottled)'),
-      dynamicChange: instanceId === 'env_b_adaptive'
-        ? 'Triggered dynamically at T+30s by credential stuffing flood (T1110). Bcrypt compute backpressure engaged, lowering auth response latency from 1200ms to 24ms.'
-        : (instanceId === 'env_a_baseline' ? 'NO ADAPTATION. Bcrypt thread starvation caused cascaded authentication timeouts.' : 'Static throttle applied.'),
-      status: instanceId === 'env_a_baseline' ? 'DEGRADED' : 'ADAPTED'
-    },
-    {
-      layer: 'L5 App Gateway / WAF',
-      protocol: 'HTTP/REST Proof-of-Work Challenge & Quotas',
-      baselineLevel: 'Level 0 (Pass-through routing, no cryptographic challenge)',
-      currentLevel: instanceId === 'env_b_adaptive'
-        ? 'Level 1 (Proof-of-work challenge & route rate limit)'
-        : (instanceId === 'env_c_hardened' ? 'Level 2 (Maximum challenge)' : 'Level 0 (Pass-through)'),
-      dynamicChange: instanceId === 'env_b_adaptive'
-        ? 'Applies dynamic computational proof-of-work challenges to unverified ingress clients while fast-tracking authenticated sessions.'
-        : (instanceId === 'env_a_baseline' ? 'NO ADAPTATION. Unfiltered requests reached internal thread pools.' : 'Static challenge on all requests.'),
-      status: instanceId === 'env_a_baseline' ? 'DEGRADED' : 'ADAPTED'
-    },
-    {
-      layer: 'L5 Workload Priority',
-      protocol: 'Microservice Worker Pool & SecOps Queue Reservation',
-      baselineLevel: 'Level 0 (FIFO shared queue, thread pool starvation under flood)',
-      currentLevel: instanceId === 'env_b_adaptive'
-        ? 'Level 2 (SecOps thread quota reserved & PR flood throttled)'
-        : (instanceId === 'env_c_hardened' ? 'Level 2 (Strict)' : 'Level 0 (Shared)'),
-      dynamicChange: instanceId === 'env_b_adaptive'
-        ? 'Triggered dynamically at T+45s under malicious CI runner PR flood (T1059). Quota reserved for critical internal microservices.'
-        : (instanceId === 'env_a_baseline' ? 'NO ADAPTATION. CI runner thread pool exhausted.' : 'Static quota isolation.'),
-      status: instanceId === 'env_a_baseline' ? 'DEGRADED' : 'ADAPTED'
-    },
-    {
-      layer: 'L6 East-West Network',
-      protocol: 'Docker Bridge Microsegmentation & Subnet Isolation',
-      baselineLevel: 'Level 0 (Default permissive inter-subnet communication)',
-      currentLevel: instanceId === 'env_b_adaptive'
-        ? 'Level 2 (Quarantine CI/CD Subnet - Total Lateral Isolation)'
-        : (instanceId === 'env_c_hardened' ? 'Level 2 (Permanent Quarantine)' : 'Level 0 (Permissive)'),
-      dynamicChange: instanceId === 'env_b_adaptive'
-        ? 'TRIGGERED AT T+60s: Rogue internal port scan detected from ci_runner (T1046). DDPS immediately enforced Mode 2 quarantine. Link ci_runner -> database dynamically severed in <0.1s! Zero lateral breach.'
-        : (instanceId === 'env_a_baseline' ? 'CRITICAL FAILURE: No automated microsegmentation. Rogue runner successfully pivoted laterally to internal database, causing complete data compromise.' : 'Permanent isolation (runner cannot communicate).'),
-      status: instanceId === 'env_a_baseline' ? 'COMPROMISED' : 'PROTECTED'
-    },
-    {
-      layer: 'L7 Database Storage',
-      protocol: 'PostgreSQL Wire Protocol & Egress Bandwidth Governor',
-      baselineLevel: 'Level 0 (Uncapped database egress rate)',
-      currentLevel: instanceId === 'env_b_adaptive'
-        ? 'Level 1 (Strict data egress ceiling & query inspection)'
-        : (instanceId === 'env_c_hardened' ? 'Level 2 (Strict egress)' : 'Level 0 (Unrestricted)'),
-      dynamicChange: instanceId === 'env_b_adaptive'
-        ? 'Egress bandwidth ceiling prevents unauthorized data dumping even during internal reconnaissance probes.'
-        : (instanceId === 'env_a_baseline' ? 'BREACHED: Database accessed and compromised by lateral scan.' : 'Static egress limits maintained.'),
-      status: instanceId === 'env_a_baseline' ? 'COMPROMISED' : 'PROTECTED'
-    }
-  ];
+  const NODE_ICONS: Record<string, typeof Globe> = {
+    edge_gateway: Globe,
+    app_gateway: Shield,
+    auth_service: Lock,
+    admin_service: Server,
+    application_service: Cpu,
+    ci_runner: Network,
+    internal_service: Server,
+    database: Database,
+  };
 
-  // Microservice Topology nodes for this instance
-  const instanceNodes = [
-    { id: 'edge_gateway', name: 'Edge Gateway (L1)', status: instanceId === 'env_a_baseline' ? 'SEVERELY_DEGRADED' : 'HEALTHY', latency: instanceId === 'env_a_baseline' ? 180 : 18, cpu: instanceId === 'env_a_baseline' ? 0.95 : 0.28, icon: Globe },
-    { id: 'app_gateway', name: 'App Gateway / WAF (L3)', status: instanceId === 'env_a_baseline' ? 'DEGRADED' : 'HEALTHY', latency: instanceId === 'env_a_baseline' ? 240 : 22, cpu: instanceId === 'env_a_baseline' ? 0.85 : 0.35, icon: Shield },
-    { id: 'auth_service', name: 'Identity & Auth (L4)', status: instanceId === 'env_a_baseline' ? 'SEVERELY_DEGRADED' : 'OPERATIONAL', latency: instanceId === 'env_a_baseline' ? 1200 : 42, cpu: instanceId === 'env_a_baseline' ? 0.98 : 0.45, icon: Lock },
-    { id: 'admin_service', name: 'Admin Control Plane (L4)', status: 'HEALTHY', latency: 12, cpu: 0.12, icon: Server },
-    { id: 'app_service', name: 'Application Microservice (L5)', status: instanceId === 'env_a_baseline' ? 'DEGRADED' : 'HEALTHY', latency: instanceId === 'env_a_baseline' ? 320 : 28, cpu: instanceId === 'env_a_baseline' ? 0.78 : 0.38, icon: Cpu },
-    { id: 'ci_runner', name: 'CI/CD Runner Pool (L5)', status: instanceId === 'env_a_baseline' ? 'COMPROMISED' : 'ISOLATED', latency: 140, cpu: 0.90, icon: Network, isIsolated: instanceId !== 'env_a_baseline' },
-    { id: 'internal_service', name: 'Internal Service Bus (L6)', status: 'HEALTHY', latency: 15, cpu: 0.20, icon: Server },
-    { id: 'database', name: 'Protected Database (L7)', status: instanceId === 'env_a_baseline' ? 'COMPROMISED' : 'HEALTHY', latency: instanceId === 'env_a_baseline' ? 950 : 14, cpu: 0.25, icon: Database, isCompromised: instanceId === 'env_a_baseline' },
-  ];
+  // Live Protocol Stack Modulation Breakdown from /api/v1/environments/{id}/trace
+  const protocolStack = (traceData?.layers || []).map((l) => ({
+    layer: l.layer,
+    protocol: l.protocol,
+    baselineLevel: 'Level 0 (Permissive baseline)',
+    currentLevel: l.level,
+    dynamicChange: traceData?.has_live_data
+      ? `Observed in ${traceData.scenario_name || 'active'} run (${traceData.simulation_state}).`
+      : 'No live simulation trace recorded yet.',
+    status: l.status,
+  }));
 
-  // Timeline events for this instance
-  const timelineEvents = [
-    {
-      time: 'T+00s',
-      title: 'Quiescent Baseline Normal Traffic',
-      protocolChange: 'Baseline telemetry active (100 req/sec nominal). All systems healthy.',
-      type: 'info'
-    },
-    {
-      time: 'T+15s',
-      title: 'Incident 1: Volumetric Edge SYN Flood (T1499)',
-      protocolChange: instanceId === 'env_b_adaptive'
-        ? 'DYNAMIC ADAPTATION: Edge token bucket rate limit elevated 0 -> 1 -> 2. Ingress throttled dynamically.'
-        : (instanceId === 'env_a_baseline' ? 'STATIC FAILURE: No rule change. Edge queue saturated, packet drop rate exceeds 50%.' : 'Pre-configured static rate limits absorbed surge.'),
-      type: instanceId === 'env_a_baseline' ? 'danger' : 'success'
-    },
-    {
-      time: 'T+30s',
-      title: 'Incident 2: Auth Credential Stuffing & Hash Starvation (T1110)',
-      protocolChange: instanceId === 'env_b_adaptive'
-        ? 'DYNAMIC ADAPTATION: Auth throttle level escalated 0 -> 2. Bcrypt compute lockout circuit breaker engaged.'
-        : (instanceId === 'env_a_baseline' ? 'STATIC FAILURE: No rate throttling. Bcrypt hashing compute exhaustion causes auth latency >1200ms.' : 'Static auth throttle enforced.'),
-      type: instanceId === 'env_a_baseline' ? 'danger' : 'success'
-    },
-    {
-      time: 'T+45s',
-      title: 'Incident 3: CI/CD Runner Thread Pool Exhaustion (T1059)',
-      protocolChange: instanceId === 'env_b_adaptive'
-        ? 'DYNAMIC ADAPTATION: Workload priority level set to 2. SecOps compute quota protected from rogue PR flood.'
-        : (instanceId === 'env_a_baseline' ? 'STATIC FAILURE: Thread pool starved. Legitimate build jobs blocked.' : 'Static queue isolation.'),
-      type: instanceId === 'env_a_baseline' ? 'danger' : 'success'
-    },
-    {
-      time: 'T+60s',
-      title: 'Incident 4: Rogue CI Runner Lateral Port Scan to Database (T1046)',
-      protocolChange: instanceId === 'env_b_adaptive'
-        ? 'CRITICAL CONTAINMENT: DDPS instantly enforced segmentation mode 2 (Subnet Quarantine). Direct link ci_runner -> database severed! Database preserved.'
-        : (instanceId === 'env_a_baseline' ? 'CRITICAL BREACH: Inter-subnet routing permitted connection. Lateral movement reached database:5432! Complete compromise.' : 'Permanent isolation blocked scan.'),
-      type: instanceId === 'env_a_baseline' ? 'danger' : 'success'
-    },
-    {
-      time: 'T+90s',
-      title: 'Incident Recovery Phase & Policy Hysteresis Evaluation',
-      protocolChange: instanceId === 'env_b_adaptive'
-        ? 'HYSTERESIS CHECK: DDPS cooldown timer validated. Controlled relaxation of rate limits without thrashing.'
-        : (instanceId === 'env_a_baseline' ? 'UNRECOVERED: Cascaded degradation persists. Database remains compromised.' : 'Static policies unchanged.'),
-      type: instanceId === 'env_a_baseline' ? 'danger' : 'info'
-    }
-  ];
+  // Live Microservice Topology nodes from /api/v1/environments/{id}/trace
+  const instanceNodes = (traceData?.nodes || []).map((n) => ({
+    id: n.id,
+    name: n.name,
+    status: n.status,
+    latency: n.latency_ms,
+    cpu: n.cpu_load,
+    icon: NODE_ICONS[n.id] || Server,
+    isIsolated: n.is_isolated,
+    isCompromised: n.is_compromised,
+  }));
 
+  // Live Timeline events from /api/v1/environments/{id}/trace
+  const timelineEvents = (traceData?.timeline || []).map((ev) => ({
+    time: `T+${ev.time_s}s`,
+    title: `${ev.technique_id} · ${ev.target_service}`,
+    protocolChange: ev.description,
+    type: ev.severity === 'CRITICAL' || ev.severity === 'HIGH' ? 'danger' : 'info',
+  }));
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 sm:p-6 overflow-y-auto">
       <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">

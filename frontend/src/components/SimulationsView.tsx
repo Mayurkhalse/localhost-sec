@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Shield, Server, Database, Globe, Network, Cpu, Lock, CheckCircle2, RefreshCw, Send } from 'lucide-react';
-import { fetchSimulationsList, syncSimulationToAegis } from '../services/api';
+import { fetchLiveTopology, fetchSimulationsList, syncSimulationToAegis } from '../services/api';
 
 interface SimulationRunRow {
   run_id: string;
@@ -26,12 +26,30 @@ export const SimulationsView: React.FC<SimulationsViewProps> = ({
   const [loadingRuns, setLoadingRuns] = useState<boolean>(false);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [syncErr, setSyncErr] = useState<string | null>(null);
+  const [liveNodes, setLiveNodes] = useState<
+    Array<{
+      id: string;
+      name: string;
+      layer: number;
+      status: string;
+      health_index: number;
+      cpu_load: number;
+      latency_ms: number;
+      is_isolated: boolean;
+      is_compromised: boolean;
+    }>
+  >([]);
+  const [topoState, setTopoState] = useState<string>('NOT_STARTED');
 
   async function loadRuns() {
     setLoadingRuns(true);
     try {
-      const data = await fetchSimulationsList();
+      const [data, topo] = await Promise.all([fetchSimulationsList(), fetchLiveTopology().catch(() => null)]);
       setRuns(Array.isArray(data) ? data : data.simulations || []);
+      if (topo?.nodes) {
+        setLiveNodes(topo.nodes);
+        setTopoState(topo.simulation_state || (topo.has_live_data ? 'ACTIVE' : 'NOT_STARTED'));
+      }
     } catch {
       // Backend offline or empty
     } finally {
@@ -56,18 +74,39 @@ export const SimulationsView: React.FC<SimulationsViewProps> = ({
     }
   }
 
-  const nodes = [
-    { id: 'edge_gateway', name: 'Edge Gateway (L1)', layer: 1, type: 'edge', status: 'HEALTHY', cpu: 0.28, mem: 0.32, latency: 18, req: '480 rps', icon: Globe },
-    { id: 'app_gateway', name: 'App Gateway / WAF (L3)', layer: 3, type: 'waf', status: 'HEALTHY', cpu: 0.35, mem: 0.40, latency: 24, req: '420 rps', icon: Shield },
-    { id: 'auth_service', name: 'Identity & Auth (L4)', layer: 4, type: 'auth', status: 'OPERATIONAL', cpu: 0.45, mem: 0.52, latency: 45, req: '150 rps', icon: Lock },
-    { id: 'admin_service', name: 'Admin Control Plane (L4)', layer: 4, type: 'admin', status: 'HEALTHY', cpu: 0.12, mem: 0.22, latency: 12, req: '15 rps', icon: Server },
-    { id: 'app_service', name: 'Application Microservice (L5)', layer: 5, type: 'app', status: 'HEALTHY', cpu: 0.38, mem: 0.48, latency: 28, req: '380 rps', icon: Cpu },
-    { id: 'ci_runner', name: 'CI/CD Runner Pool (L5)', layer: 5, type: 'runner', status: 'DEGRADED', cpu: 0.88, mem: 0.75, latency: 120, req: '80 rps', icon: Network, isIsolated: true },
-    { id: 'internal_service', name: 'Internal Service Bus (L6)', layer: 6, type: 'bus', status: 'HEALTHY', cpu: 0.20, mem: 0.30, latency: 15, req: '210 rps', icon: Server },
-    { id: 'database', name: 'Protected Database (L7)', layer: 7, type: 'db', status: 'HEALTHY', cpu: 0.25, mem: 0.60, latency: 14, req: '180 rps', icon: Database },
-  ];
+  const NODE_ICONS: Record<string, typeof Globe> = {
+    edge_gateway: Globe,
+    app_gateway: Shield,
+    auth_service: Lock,
+    admin_service: Server,
+    application_service: Cpu,
+    ci_runner: Network,
+    internal_service: Server,
+    database: Database,
+  };
 
-  const activeNodeData = nodes.find(n => n.id === selectedNode) || nodes[0];
+  const nodes = liveNodes.map((n) => ({
+    ...n,
+    cpu: n.cpu_load,
+    mem: Math.max(0, Math.min(1, 1 - n.health_index)),
+    latency: n.latency_ms,
+    req: topoState === 'NOT_STARTED' ? 'idle' : `${n.health_index.toFixed(2)} hlth`,
+    icon: NODE_ICONS[n.id] || Server,
+    isIsolated: n.is_isolated,
+  }));
+
+  const activeNodeData = nodes.find((n) => n.id === selectedNode) || nodes[0] || {
+    id: 'edge_gateway',
+    name: 'Loading topology...',
+    layer: 1,
+    status: topoState,
+    cpu: 0,
+    mem: 0,
+    latency: 0,
+    req: '—',
+    icon: Globe,
+    isIsolated: false,
+  };
 
   return (
     <div className="space-y-6">

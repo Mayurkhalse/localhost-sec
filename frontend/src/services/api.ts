@@ -345,6 +345,24 @@ export async function fetchAegisDetections() {
   return res.json();
 }
 
+export async function fetchLiveTopology(environmentId: string = 'env_b_adaptive') {
+  const res = await fetch(`${API_BASE}/environments/topology?environment_id=${encodeURIComponent(environmentId)}`);
+  if (!res.ok) throw new Error('Failed to fetch live topology');
+  return res.json();
+}
+
+export async function fetchInstanceTrace(environmentId: string) {
+  const res = await fetch(`${API_BASE}/environments/${encodeURIComponent(environmentId)}/trace`);
+  if (!res.ok) throw new Error('Failed to fetch instance trace');
+  return res.json();
+}
+
+export async function fetchCurrentPolicy() {
+  const res = await fetch(`${API_BASE}/policy/current`);
+  if (!res.ok) throw new Error('Failed to fetch current policy');
+  return res.json();
+}
+
 export async function fetchAegisIncidents() {
   const res = await fetch(`${API_BASE}/aegis/incidents`, { headers: authHeaders() });
   if (!res.ok) throw new Error('Unauthorized or failed to fetch incidents');

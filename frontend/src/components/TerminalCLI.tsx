@@ -14,6 +14,7 @@ import {
   HelpCircle
 } from 'lucide-react';
 import { ExperimentReport, EnforcedPolicy } from '../types';
+import { fetchInstanceTrace, fetchLiveTopology } from '../services/api';
 
 interface TerminalCLIProps {
   isRunning: boolean;
@@ -218,39 +219,35 @@ export const TerminalCLI: React.FC<TerminalCLIProps> = ({
           break;
         }
         addOutput(`=== LIVE PROTOCOL MODULATION TRACE: [${targetId}] ===`);
-        if (targetId === 'env_b_adaptive') {
-          addOutput('L1/L2 Ingress Filter   : Strict Token-Bucket Rate Limiter [LEVEL 2] -> 88% malicious SYN dropped');
-          addOutput('L3/L4 TCP Transport    : Session Pool Concurrency Governor [LEVEL 2] -> IP descriptor protection');
-          addOutput('L4 Auth & Identity     : Bcrypt Compute Circuit Breaker   [LEVEL 2] -> Auth latency: 24ms (down from 1200ms)');
-          addOutput('L5 App Gateway / WAF   : HTTP/REST Proof-of-Work Challenge[LEVEL 1] -> Fast-tracks authenticated tokens');
-          addOutput('L5 Workload Pool       : SecOps Thread Quota Reservation  [LEVEL 2] -> PR flood buffered');
-          addOutput('L6 East-West Subnet    : DOCKER BRIDGE QUARANTINE        [LEVEL 2] -> ci_runner -> DB severed in <100ms!');
-          addOutput('L7 Database Storage    : PostgreSQL Egress Ceiling        [LEVEL 1] -> Exfiltration blocked');
-          addOutput('[✔] Status: All 5 Security Invariants (Ω) 100% Preserved. Zero database breach.');
-        } else if (targetId === 'env_a_baseline') {
-          addOutput('L1/L2 Ingress Filter   : Level 0 (Permissive) -> Ingress queue saturated (100% CPU)');
-          addOutput('L4 Auth & Identity     : Level 0 (No lockout) -> Bcrypt compute exhaustion (>1200ms latency)');
-          addOutput('L6 East-West Subnet    : Level 0 (No segmentation) -> Rogue CI runner reached database:5432!');
-          addOutput('[✖] Status: CRITICAL BREACH. Availability dropped to 39.8%. Blast radius: 0.12.');
-        } else {
-          addOutput('L1-L7 Security Policies: Pre-clamped Static Configuration. High false-positive overhead.');
+        try {
+          const trace = await fetchInstanceTrace(targetId);
+          if (!trace?.has_live_data) {
+            addOutput(`[i] State: ${trace?.simulation_state || 'NOT_STARTED'}. Run "start" to record live protocol modulation.`);
+          } else {
+            (trace.layers || []).forEach((l: { layer: string; level: string; status: string }) => {
+              addOutput(`${l.layer.padEnd(28)}: ${l.level} [${l.status}]`);
+            });
+          }
+        } catch (e: unknown) {
+          addOutput(`[✖] Failed to fetch protocol trace: ${e instanceof Error ? e.message : 'unavailable'}`, 'error');
         }
         break;
       }
 
       case 'topology': {
         addOutput('=== 8-NODE CANONICAL TOPOLOGY STATUS ===');
-        addOutput('NODE               LAYER  STATUS      CPU    LATENCY   ACL RESTRICTION');
-        addOutput('----------------------------------------------------------------------');
-        addOutput('edge_gateway       L1     HEALTHY     28%    18ms      Permitted -> app_gw');
-        addOutput('app_gateway (WAF)  L3     HEALTHY     35%    22ms      Permitted -> auth, app');
-        addOutput('auth_service       L4     OPERATIONAL 45%    42ms      JWT / Bcrypt Verified');
-        addOutput('admin_service      L4     HEALTHY     12%    12ms      Control Plane Protected');
-        addOutput('app_service        L5     HEALTHY     38%    28ms      Permitted -> database');
-        addOutput('ci_runner          L5     ISOLATED    90%    140ms     [QUARANTINED by DDPS]');
-        addOutput('internal_service   L6     HEALTHY     20%    15ms      Internal Bus Active');
-        addOutput('database           L7     HEALTHY     25%    14ms      [ZERO BREACH - SECURE]');
-        addOutput('----------------------------------------------------------------------');
+        try {
+          const topo = await fetchLiveTopology();
+          addOutput(`State: ${topo.simulation_state || 'NOT_STARTED'} | Live data: ${topo.has_live_data ? 'YES' : 'NO (baseline)'}`);
+          addOutput('NODE                  LAYER  STATUS       CPU     LATENCY   ISOLATED');
+          addOutput('----------------------------------------------------------------------');
+          (topo.nodes || []).forEach((n: { id: string; layer: number; status: string; cpu_load: number; latency_ms: number; is_isolated: boolean }) => {
+            const iso = n.is_isolated ? 'ISOLATED' : 'ALLOWLIST';
+            addOutput(`${n.id.padEnd(21)} L${String(n.layer).padEnd(5)} ${n.status.padEnd(12)} ${(n.cpu_load * 100).toFixed(0).padStart(3)}%    ${String(n.latency_ms).padStart(4)}ms    ${iso}`);
+          });
+        } catch (e: unknown) {
+          addOutput(`[✖] Failed to fetch topology: ${e instanceof Error ? e.message : 'unavailable'}`, 'error');
+        }
         break;
       }
 
@@ -269,10 +266,7 @@ export const TerminalCLI: React.FC<TerminalCLIProps> = ({
           addOutput('[Recommendations]:');
           g.recommendations.forEach(r => addOutput(`  - ${r}`));
         } else {
-          addOutput('[Diagnosis]   : Adaptive DDPS actively modulated defensive controls under concurrent L1 flood & L4 auth stuffing.');
-          addOutput('[Defense]     : Elevated edge rate limits to Level 2 and dynamically quarantined CI runner subnet at T+60s.');
-          addOutput('[Outcome]     : Contained in 0.0s with zero compromised databases. Maintained 98.2% availability.');
-          addOutput('[Invariants]  : All mandatory security invariants (Ω) preserved.');
+          addOutput('[i] No simulation report loaded yet. Run "start" first or open the AI reasoning tab for live incident analysis.');
         }
         break;
 

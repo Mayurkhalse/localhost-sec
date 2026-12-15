@@ -351,6 +351,25 @@ export async function fetchAegisIncidents() {
   return res.json();
 }
 
+export async function sendAegisTelemetry(payload: {
+  source_id: string;
+  source_service: string;
+  target_service: string;
+  event_type: string;
+  metrics: Record<string, unknown>;
+}) {
+  const res = await fetch(`${API_BASE}/aegis/telemetry`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to ingest custom telemetry' }));
+    throw new Error(err.detail || 'Failed to ingest custom telemetry');
+  }
+  return res.json();
+}
+
 export async function fetchPendingApprovals() {
   const res = await fetch(`${API_BASE}/approvals/pending`, { headers: authHeaders() });
   if (!res.ok) throw new Error('Unauthorized or failed to fetch pending approvals');

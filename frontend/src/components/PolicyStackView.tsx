@@ -12,6 +12,7 @@ import {
   fetchPlatformExecutions,
   lookupThreatIntel,
   rejectDefenseAction,
+  sendAegisTelemetry,
 } from '../services/api';
 
 interface PolicyStackViewProps {
@@ -42,8 +43,16 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
   const [intelResult, setIntelResult] = useState<{ indicator: string; reputation: string; confidence: number; source: string; status?: string; detail: string } | null>(null);
   const [decisionReason, setDecisionReason] = useState('');
   const [aegisError, setAegisError] = useState<string | null>(null);
+  const [telSourceId, setTelSourceId] = useState('198.51.100.99');
+  const [telSourceSvc, setTelSourceSvc] = useState('edge_gateway');
+  const [telTargetSvc, setTelTargetSvc] = useState('app_api');
+  const [telEventType, setTelEventType] = useState('exploit_attempt');
+  const [telMetricsText, setTelMetricsText] = useState('{"app_exploit_score": 0.96}');
+  const [telBusy, setTelBusy] = useState(false);
+  const [telFeedback, setTelFeedback] = useState<string | null>(null);
 
   const canDecide = Boolean(user?.permissions?.includes('approval:decide'));
+  const canPropose = Boolean(user?.permissions?.includes('defense:propose'));
 
   async function refreshAegisState() {
     try {
@@ -64,6 +73,81 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
       setAegisError(null);
     } catch {
       // Unauthenticated or backend offline
+    }
+  }
+
+  const TELEMETRY_PRESETS: Record<
+    string,
+    { label: string; source_service: string; target_service: string; event_type: string; metrics: string }
+  > = {
+    t1190: {
+      label: 'Exploit Public App (T1190)',
+      source_service: 'edge_gateway',
+      target_service: 'app_api',
+      event_type: 'exploit_attempt',
+      metrics: '{"app_exploit_score": 0.96}',
+    },
+    t1110: {
+      label: 'Credential Stuffing (T1110)',
+      source_service: 'edge_gateway',
+      target_service: 'auth_svc',
+      event_type: 'auth_failure',
+      metrics: '{"failed_logins": 140}',
+    },
+    t1048: {
+      label: 'Data Exfiltration (T1048)',
+      source_service: 'app_api',
+      target_service: 'egress_proxy',
+      event_type: 'egress_spike',
+      metrics: '{"egress_mbps": 480}',
+    },
+    t1021: {
+      label: 'Lateral Movement (T1021)',
+      source_service: 'app_api',
+      target_service: 'internal_db',
+      event_type: 'lateral_connection',
+      metrics: '{"lateral_hops": 4}',
+    },
+    t1611: {
+      label: 'Container Escape (T1611)',
+      source_service: 'worker_runner',
+      target_service: 'host_kernel',
+      event_type: 'container_escape_probe',
+      metrics: '{"privileged_syscall_score": 0.95}',
+    },
+  };
+
+  function handlePresetChange(presetKey: string) {
+    const p = TELEMETRY_PRESETS[presetKey];
+    if (!p) return;
+    setTelSourceSvc(p.source_service);
+    setTelTargetSvc(p.target_service);
+    setTelEventType(p.event_type);
+    setTelMetricsText(p.metrics);
+  }
+
+  async function handleSendTelemetry(e: React.FormEvent) {
+    e.preventDefault();
+    setTelBusy(true);
+    setAegisError(null);
+    setTelFeedback(null);
+    try {
+      const parsedMetrics = JSON.parse(telMetricsText || '{}');
+      const res = await sendAegisTelemetry({
+        source_id: telSourceId.trim(),
+        source_service: telSourceSvc.trim(),
+        target_service: telTargetSvc.trim(),
+        event_type: telEventType.trim(),
+        metrics: typeof parsedMetrics === 'object' && parsedMetrics !== null ? parsedMetrics : {},
+      });
+      const detCount = Array.isArray(res.detections) ? res.detections.length : 0;
+      const incCount = Array.isArray(res.incidents) ? res.incidents.length : 0;
+      setTelFeedback(`Telemetry ingested: ${detCount} detection(s), ${incCount} incident(s) correlated.`);
+      await refreshAegisState();
+    } catch (err) {
+      setAegisError(err instanceof Error ? err.message : 'Failed to send custom telemetry');
+    } finally {
+      setTelBusy(false);
     }
   }
 
@@ -212,6 +296,102 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
         {!user ? (
           <p className="text-xs text-slate-500">Sign in on the Cyber-range tab to view AEGIS detections, incidents, and pending approvals.</p>
         ) : (
+          <div className="space-y-4">
+            {/* Custom Attack Telemetry Form */}
+            <div data-testid="custom-telemetry-panel" className="p-4 rounded-md border border-slate-200 bg-slate-50 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-bold text-slate-900">Custom Attack Telemetry Injection</h4>
+                  <p className="text-[11px] text-slate-500">Send custom attack events directly to AEGIS detection, correlation &amp; risk scoring</p>
+                </div>
+                <select
+                  aria-label="Attack Telemetry Preset"
+                  defaultValue="t1190"
+                  onChange={(e) => handlePresetChange(e.target.value)}
+                  className="border border-slate-200 bg-white rounded px-2.5 py-1 text-xs text-slate-700"
+                >
+                  {Object.entries(TELEMETRY_PRESETS).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {!canPropose ? (
+                <p className="text-[11px] text-amber-700">Sending custom telemetry requires ANALYST, SECURITY_OPERATOR, or ADMIN role (defense:propose).</p>
+              ) : (
+                <form onSubmit={handleSendTelemetry} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 items-end">
+                  <div>
+                    <label htmlFor="tel-source-id" className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Source ID</label>
+                    <input
+                      id="tel-source-id"
+                      type="text"
+                      required
+                      value={telSourceId}
+                      onChange={(e) => setTelSourceId(e.target.value)}
+                      className="w-full border border-slate-200 bg-white rounded px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="tel-source-svc" className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Source Service</label>
+                    <input
+                      id="tel-source-svc"
+                      type="text"
+                      required
+                      value={telSourceSvc}
+                      onChange={(e) => setTelSourceSvc(e.target.value)}
+                      className="w-full border border-slate-200 bg-white rounded px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="tel-target-svc" className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Target Service</label>
+                    <input
+                      id="tel-target-svc"
+                      type="text"
+                      required
+                      value={telTargetSvc}
+                      onChange={(e) => setTelTargetSvc(e.target.value)}
+                      className="w-full border border-slate-200 bg-white rounded px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="tel-event-type" className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Event Type</label>
+                    <input
+                      id="tel-event-type"
+                      type="text"
+                      required
+                      value={telEventType}
+                      onChange={(e) => setTelEventType(e.target.value)}
+                      className="w-full border border-slate-200 bg-white rounded px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="tel-metrics" className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Metrics JSON</label>
+                    <input
+                      id="tel-metrics"
+                      type="text"
+                      required
+                      value={telMetricsText}
+                      onChange={(e) => setTelMetricsText(e.target.value)}
+                      className="w-full border border-slate-200 bg-white rounded px-2.5 py-1.5 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 lg:col-span-5 flex items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] text-emerald-700 font-medium">{telFeedback}</span>
+                    <button
+                      type="submit"
+                      disabled={telBusy}
+                      data-testid="send-custom-telemetry-btn"
+                      className="px-3.5 py-1.5 rounded bg-[#dc2626] hover:bg-[#b91c1c] disabled:opacity-60 text-white text-xs font-semibold"
+                    >
+                      {telBusy ? 'Sending...' : 'Send Custom Telemetry'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="space-y-2">
               <div className="text-[11px] font-bold text-slate-700">
@@ -365,6 +545,7 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
                 </div>
               </div>
             </div>
+          </div>
           </div>
         )}
       </div>

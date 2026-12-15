@@ -11,11 +11,13 @@ import hashlib
 import hmac
 import json
 import os
+import time
 import uuid
 
 from fastapi.testclient import TestClient
 
 from backend.app.auth.security import _get_signing_key, ensure_user_with_role
+from backend.app.distributed.redis_client import redis_coordinator
 from backend.app.main import app
 from backend.db.models import Organization, OrganizationMembership, User
 from backend.db.postgres import get_db
@@ -61,11 +63,24 @@ def test_jwt_algorithm_pinning_and_tampering_rejected():
         assert client.get("/api/v1/enterprise/orgs", headers={"Authorization": f"Bearer {tampered}"}).status_code == 401
 
 
+def _reset_testclient_login_ratelimit() -> None:
+    client = redis_coordinator.get_client()
+    if client is None:
+        return
+    bucket = int(time.time() // 60)
+    for b in (bucket - 1, bucket, bucket + 1):
+        try:
+            client.delete(redis_coordinator.build_key("global", "ratelimit", f"login_ip:testclient:{b}"))
+        except Exception:
+            pass
+
+
 def test_oversized_body_login_rate_limit_and_validation_hardening():
     old_limit = os.environ.get("BASTIONX_LOGIN_RATE_LIMIT")
     old_max = os.environ.get("BASTIONX_MAX_BODY_BYTES")
     os.environ["BASTIONX_LOGIN_RATE_LIMIT"] = "3"
     os.environ["BASTIONX_MAX_BODY_BYTES"] = "512"
+    _reset_testclient_login_ratelimit()
     try:
         with TestClient(app) as client:
             # Oversized Content-Length -> 413
@@ -91,6 +106,7 @@ def test_oversized_body_login_rate_limit_and_validation_hardening():
             ]
             assert all(s in (401, 429) for s in statuses)
     finally:
+        _reset_testclient_login_ratelimit()
         if old_limit is None:
             os.environ.pop("BASTIONX_LOGIN_RATE_LIMIT", None)
         else:

@@ -3,13 +3,13 @@ import os
 from fastapi.testclient import TestClient
 
 from backend.app.main import app
-from backend.db.postgres import SessionLocal, init_db
+from backend.db.postgres import get_db, init_db
 from backend.db.seed import seed_database
 
 
 def test_seed_database_creates_idempotent_multi_org_rbac_users():
     init_db()
-    db = SessionLocal()
+    db = next(get_db())
     try:
         r1 = seed_database(db)
         r2 = seed_database(db)

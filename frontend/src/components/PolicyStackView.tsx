@@ -50,6 +50,10 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
   const [telMetricsText, setTelMetricsText] = useState('{"app_exploit_score": 0.96}');
   const [telBusy, setTelBusy] = useState(false);
   const [telFeedback, setTelFeedback] = useState<string | null>(null);
+  const [incidentPageSize, setIncidentPageSize] = useState<number>(5);
+  const [incidentPage, setIncidentPage] = useState<number>(1);
+  const [approvalPageSize, setApprovalPageSize] = useState<number>(5);
+  const [approvalPage, setApprovalPage] = useState<number>(1);
 
   const canDecide = Boolean(user?.permissions?.includes('approval:decide'));
   const canPropose = Boolean(user?.permissions?.includes('defense:propose'));
@@ -394,30 +398,102 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="space-y-2">
-              <div className="text-[11px] font-bold text-slate-700">
-                Incidents ({incidents.length}) · Detections ({detections.length})
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[11px] font-bold text-slate-700">
+                  Incidents ({incidents.length}) · Detections ({detections.length})
+                </div>
+                <div className="flex items-center gap-1.5 text-[11px]">
+                  <label htmlFor="inc-page-size" className="text-slate-500">Show</label>
+                  <select
+                    id="inc-page-size"
+                    aria-label="Incidents per page"
+                    value={incidentPageSize}
+                    onChange={(e) => {
+                      setIncidentPageSize(Number(e.target.value));
+                      setIncidentPage(1);
+                    }}
+                    className="border border-slate-200 bg-white rounded px-1.5 py-0.5 text-[11px] text-slate-700"
+                  >
+                    {[5, 10, 50, 100].map((n) => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
               {incidents.length === 0 ? (
                 <div className="text-xs text-slate-400">No active incidents.</div>
               ) : (
-                incidents.map((inc) => (
-                  <div key={inc.incident_id} className="p-3 rounded border border-slate-200 text-xs">
-                    <div className="font-bold text-slate-900">
-                      {inc.technique_id} · {inc.severity.toUpperCase()} · {inc.status}
-                      {inc.risk_score !== undefined && (
-                        <span className="ml-2 font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
-                          Risk {inc.risk_score} ({inc.priority_tier})
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-slate-600 mt-0.5">{inc.summary}</div>
-                  </div>
-                ))
+                <>
+                  {(() => {
+                    const totalPages = Math.max(1, Math.ceil(incidents.length / incidentPageSize));
+                    const safePage = Math.min(incidentPage, totalPages);
+                    const slice = incidents.slice((safePage - 1) * incidentPageSize, safePage * incidentPageSize);
+                    return (
+                      <>
+                        {slice.map((inc) => (
+                          <div key={inc.incident_id} className="p-3 rounded border border-slate-200 text-xs">
+                            <div className="font-bold text-slate-900">
+                              {inc.technique_id} · {inc.severity.toUpperCase()} · {inc.status}
+                              {inc.risk_score !== undefined && (
+                                <span className="ml-2 font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                                  Risk {inc.risk_score} ({inc.priority_tier})
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-600 mt-0.5">{inc.summary}</div>
+                          </div>
+                        ))}
+                        {totalPages > 1 && (
+                          <div className="flex items-center justify-between pt-1 text-[11px] text-slate-600">
+                            <span>Page {safePage} of {totalPages}</span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={safePage <= 1}
+                                onClick={() => setIncidentPage(Math.max(1, safePage - 1))}
+                                className="px-2 py-0.5 rounded border border-slate-200 bg-white disabled:opacity-40 hover:bg-slate-50"
+                              >
+                                Prev
+                              </button>
+                              <button
+                                type="button"
+                                disabled={safePage >= totalPages}
+                                onClick={() => setIncidentPage(Math.min(totalPages, safePage + 1))}
+                                className="px-2 py-0.5 rounded border border-slate-200 bg-white disabled:opacity-40 hover:bg-slate-50"
+                              >
+                                Next
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </>
               )}
             </div>
 
             <div className="space-y-2">
-              <div className="text-[11px] font-bold text-slate-700">Pending Approvals ({approvals.length})</div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[11px] font-bold text-slate-700">Pending Approvals ({approvals.length})</div>
+                <div className="flex items-center gap-1.5 text-[11px]">
+                  <label htmlFor="app-page-size" className="text-slate-500">Show</label>
+                  <select
+                    id="app-page-size"
+                    aria-label="Approvals per page"
+                    value={approvalPageSize}
+                    onChange={(e) => {
+                      setApprovalPageSize(Number(e.target.value));
+                      setApprovalPage(1);
+                    }}
+                    className="border border-slate-200 bg-white rounded px-1.5 py-0.5 text-[11px] text-slate-700"
+                  >
+                    {[5, 10, 50, 100].map((n) => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
               {canDecide && approvals.length > 0 && (
                 <input
                   type="text"
@@ -430,31 +506,75 @@ export const PolicyStackView: React.FC<PolicyStackViewProps> = ({
               {approvals.length === 0 ? (
                 <div className="text-xs text-slate-400">No pending defense approvals.</div>
               ) : (
-                approvals.map((app) => (
-                  <div key={app.approval_id} className="p-3 rounded border border-slate-200 text-xs space-y-2">
-                    <div className="font-mono text-[11px] text-slate-700">
-                      {app.approval_id.slice(0, 8)} · {app.status}
-                    </div>
-                    {canDecide && (
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => handleDecision(app.approval_id, true)}
-                          className="px-2.5 py-1 rounded bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1"
-                        >
-                          <Check className="w-3 h-3" />
-                          Approve Action
-                        </button>
-                        <button
-                          onClick={() => handleDecision(app.approval_id, false)}
-                          className="px-2.5 py-1 rounded bg-red-600 text-white text-xs font-semibold flex items-center gap-1"
-                        >
-                          <X className="w-3 h-3" />
-                          Reject Action
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))
+                <>
+                  {(() => {
+                    const totalPages = Math.max(1, Math.ceil(approvals.length / approvalPageSize));
+                    const safePage = Math.min(approvalPage, totalPages);
+                    const slice = approvals.slice((safePage - 1) * approvalPageSize, safePage * approvalPageSize);
+                    return (
+                      <>
+                        {slice.map((app) => (
+                          <div key={app.approval_id} className="p-3 rounded border border-slate-200 text-xs space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-[11px] font-semibold text-slate-800">
+                                {app.approval_id.slice(0, 8)} · {app.status}
+                              </span>
+                              {app.proposed_action && Object.keys(app.proposed_action).length > 0 && (
+                                <span className="text-[10px] font-mono text-slate-500 truncate max-w-[220px]">
+                                  {Object.entries(app.proposed_action)
+                                    .slice(0, 3)
+                                    .map(([k, v]) => `${k.replace('_level', '')}:${v}`)
+                                    .join(' · ')}
+                                </span>
+                              )}
+                            </div>
+                            {canDecide && (
+                              <div className="flex items-center gap-2">
+                                <button
+                                  onClick={() => handleDecision(app.approval_id, true)}
+                                  className="px-2.5 py-1 rounded bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1"
+                                >
+                                  <Check className="w-3 h-3" />
+                                  Approve Action
+                                </button>
+                                <button
+                                  onClick={() => handleDecision(app.approval_id, false)}
+                                  className="px-2.5 py-1 rounded bg-red-600 text-white text-xs font-semibold flex items-center gap-1"
+                                >
+                                  <X className="w-3 h-3" />
+                                  Reject Action
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                        {totalPages > 1 && (
+                          <div className="flex items-center justify-between pt-1 text-[11px] text-slate-600">
+                            <span>Page {safePage} of {totalPages}</span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={safePage <= 1}
+                                onClick={() => setApprovalPage(Math.max(1, safePage - 1))}
+                                className="px-2 py-0.5 rounded border border-slate-200 bg-white disabled:opacity-40 hover:bg-slate-50"
+                              >
+                                Prev
+                              </button>
+                              <button
+                                type="button"
+                                disabled={safePage >= totalPages}
+                                onClick={() => setApprovalPage(Math.min(totalPages, safePage + 1))}
+                                className="px-2 py-0.5 rounded border border-slate-200 bg-white disabled:opacity-40 hover:bg-slate-50"
+                              >
+                                Next
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </>
               )}
             </div>
 

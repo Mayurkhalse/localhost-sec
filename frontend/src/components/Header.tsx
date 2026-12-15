@@ -1,5 +1,5 @@
 import React from 'react';
-import { Play, Square, Target, ChevronDown } from 'lucide-react';
+import { Play, Square, Target } from 'lucide-react';
 
 interface HeaderProps {
   isRunning: boolean;
@@ -111,13 +111,21 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* POLICY FOCUS */}
           <div>
-            <label className="text-[10px] font-bold tracking-wider text-slate-400 uppercase block mb-1">
+            <label htmlFor="policy-focus-select" className="text-[10px] font-bold tracking-wider text-slate-400 uppercase block mb-1">
               POLICY FOCUS
             </label>
-            <div className="flex items-center gap-2 border border-slate-200 bg-white px-3 py-1.5 rounded-md text-xs font-medium text-slate-700 hover:border-slate-300 cursor-pointer min-w-[180px] justify-between">
-              <span>Adaptive - DDPS + PPO</span>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-            </div>
+            <select
+              id="policy-focus-select"
+              aria-label="Policy focus"
+              value={selectedEnvironment === 'all' ? 'env_b_adaptive' : selectedEnvironment}
+              onChange={(e) => onSelectEnvironment && onSelectEnvironment(e.target.value)}
+              className="border border-slate-200 bg-white px-3 py-1.5 rounded-md text-xs font-medium text-slate-700 hover:border-slate-300 cursor-pointer min-w-[180px] outline-none"
+            >
+              <option value="env_b_adaptive">Adaptive - DDPS + PPO</option>
+              <option value="env_a_baseline">Static Baseline</option>
+              <option value="env_c_hardened">Hardened Strict</option>
+              <option value="env_d_experimental">Experimental Heuristic</option>
+            </select>
           </div>
         </div>
 

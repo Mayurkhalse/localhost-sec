@@ -21,6 +21,7 @@ describe('Dashboard & Lifecycle Components', () => {
     const user = userEvent.setup();
     const onRun = vi.fn();
     const onStop = vi.fn();
+    const onSelectEnv = vi.fn();
 
     const { rerender } = render(
       <Header
@@ -29,12 +30,18 @@ describe('Dashboard & Lifecycle Components', () => {
         onStopSimulation={onStop}
         selectedScenario="black_sky"
         onSelectScenario={vi.fn()}
+        selectedEnvironment="all"
+        onSelectEnvironment={onSelectEnv}
       />
     );
 
     const runBtn = screen.getByRole('button', { name: /run simulation/i });
     await user.click(runBtn);
     expect(onRun).toHaveBeenCalledTimes(1);
+
+    const policyFocusSelect = screen.getByLabelText(/policy focus/i);
+    await user.selectOptions(policyFocusSelect, 'env_c_hardened');
+    expect(onSelectEnv).toHaveBeenCalledWith('env_c_hardened');
 
     rerender(
       <Header

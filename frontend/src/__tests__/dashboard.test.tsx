@@ -43,6 +43,24 @@ describe('Dashboard & Lifecycle Components', () => {
     await user.selectOptions(policyFocusSelect, 'env_c_hardened');
     expect(onSelectEnv).toHaveBeenCalledWith('env_c_hardened');
 
+    const onNavHome = vi.fn();
+    rerender(
+      <Header
+        isRunning={false}
+        onRunSimulation={onRun}
+        onStopSimulation={onStop}
+        selectedScenario="black_sky"
+        onSelectScenario={vi.fn()}
+        currentTab="policy-stack"
+        workspaceLabel="acme-soc"
+        onNavigateHome={onNavHome}
+      />
+    );
+    expect(screen.queryByText('Defence overview')).not.toBeInTheDocument();
+    expect(screen.getByText('Policy stack')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'acme-soc' }));
+    expect(onNavHome).toHaveBeenCalledTimes(1);
+
     rerender(
       <Header
         isRunning={true}

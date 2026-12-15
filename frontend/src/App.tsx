@@ -399,6 +399,9 @@ export const App: React.FC = () => {
           }}
           step={currentStep}
           episode={currentEpisode}
+          currentTab={currentTab}
+          workspaceLabel={activeOrg?.name || workspaceUser?.tenant_id || 'localhost'}
+          onNavigateHome={() => setCurrentTab('overview')}
         />
 
         {/* Scrollable Dashboard Viewport */}

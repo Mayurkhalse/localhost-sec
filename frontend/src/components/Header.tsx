@@ -11,7 +11,22 @@ interface HeaderProps {
   onSelectEnvironment?: (env: string) => void;
   step?: number;
   episode?: number;
+  currentTab?: string;
+  workspaceLabel?: string;
+  onNavigateHome?: () => void;
 }
+
+const TAB_LABELS: Record<string, string> = {
+  overview: 'Overview',
+  simulations: 'Simulations',
+  'policy-stack': 'Policy stack',
+  'cyber-range': 'Cyber-range',
+  benchmarks: 'Benchmarks',
+  'ai-reasoning': 'AI reasoning',
+  investigations: 'Investigations',
+  terminal: 'Terminal / CLI',
+  auth: 'Account & Access',
+};
 
 export const Header: React.FC<HeaderProps> = ({
   isRunning,
@@ -22,20 +37,31 @@ export const Header: React.FC<HeaderProps> = ({
   selectedEnvironment = 'all',
   onSelectEnvironment,
   step = 0,
-  episode = 1
+  episode = 1,
+  currentTab = 'overview',
+  workspaceLabel = 'localhost',
+  onNavigateHome,
 }) => {
+  const isOverview = currentTab === 'overview';
+  const tabLabel = TAB_LABELS[currentTab] || currentTab;
   return (
-    <div className="border-b border-slate-200 bg-white px-8 pt-6 pb-5">
+    <div className={`border-b border-slate-200 bg-white px-8 ${isOverview ? 'pt-6 pb-5' : 'py-3.5'}`}>
       {/* Top Breadcrumb & Status */}
-      <div className="flex items-center justify-between text-xs text-slate-500 mb-2">
-        <div className="flex items-center gap-1.5 font-medium">
-          <span className="text-slate-400">localhost</span>
+      <div className={`flex items-center justify-between text-xs text-slate-500 ${isOverview ? 'mb-2' : ''}`}>
+        <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 font-medium">
+          <button
+            type="button"
+            onClick={onNavigateHome}
+            className="text-slate-400 hover:text-[#dc2626] transition-colors cursor-pointer"
+          >
+            {workspaceLabel}
+          </button>
           <span className="text-slate-300">/</span>
-          <span className="text-slate-700">Overview</span>
-        </div>
+          <span className="text-slate-700 font-semibold">{tabLabel}</span>
+        </nav>
         <div className="flex items-center gap-2 bg-slate-50 border border-slate-200/80 px-2.5 py-1 rounded-full text-[11px] font-semibold text-slate-700">
           <Target className="w-3.5 h-3.5 text-[#dc2626]" />
-          <span>Black Sky CI/CD benchmark</span>
+          <span>{selectedScenario === 'held_out_evaluation' ? 'Held-out WAF & Exfil' : 'Black Sky CI/CD benchmark'}</span>
           {isRunning && (
             <span className="flex items-center gap-1 text-[#dc2626] font-bold">
               <span className="w-2 h-2 rounded-full bg-[#dc2626] animate-ping" />
@@ -45,8 +71,10 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Main Title & Action Button */}
-      <div className="flex items-start justify-between">
+      {isOverview && (
+        <>
+          {/* Main Title & Action Button */}
+          <div className="flex items-start justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Defence overview</h1>
           <p className="text-xs text-slate-500 mt-1">Adaptive multi-layer network defence simulator</p>
@@ -133,6 +161,8 @@ export const Header: React.FC<HeaderProps> = ({
           4 environments / identical attack seeds
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };
